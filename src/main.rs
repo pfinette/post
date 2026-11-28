@@ -19,14 +19,18 @@ const PAD: f32 = 20.0;
 const ROW: f32 = 32.0;
 const FOOT: f32 = 60.0;
 const SEGMENTS: usize = 24;
+const BIG: Vec2 = Vec2::new(560.0, 520.0);
+const BIG_MIN: Vec2 = Vec2::new(440.0, 320.0);
+/// Between rounds the window is just its title strip: traffic lights and the next time.
+const SMALL: Vec2 = Vec2::new(196.0, STRIP);
 
 fn main() -> eframe::Result {
     let demo = std::env::var_os("POST_DEMO").is_some();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Post")
-            .with_inner_size([560.0, 520.0])
-            .with_min_inner_size([440.0, 320.0])
+            .with_inner_size(BIG)
+            .with_min_inner_size(BIG_MIN)
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
             .with_title_shown(false)
@@ -69,6 +73,14 @@ struct App {
     next: Option<NaiveDateTime>,
     early: u32,
     error: Option<String>,
+    /// The window is the small strip.
+    small: bool,
+    /// Opened by double-clicking the strip. Shrinks again on losing focus.
+    peek: bool,
+    /// Where each size last sat, so each returns to its own spot.
+    // shortcut: kept in memory only, so a restart opens big in the default spot; persist if that bothers.
+    big_at: Option<Rect>,
+    small_at: Option<Pos2>,
 }
 
 enum Act {
@@ -92,6 +104,10 @@ impl App {
             next: None,
             early: 0,
             error: None,
+            small: false,
+            peek: false,
+            big_at: None,
+            small_at: None,
         }
     }
 
@@ -158,18 +174,23 @@ impl App {
 
     fn keys(&mut self, ctx: &egui::Context) -> bool {
         let (down, up, trash, open, keep, fetch) = ctx.input(|i| {
-            let cmd = i.modifiers.command;
-            // Actions ignore key repeat, so a held ↵ opens one tab, not twenty.
-            let once = |k: Key| {
-                i.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, repeat: false, .. } if *key == k))
+            // Read ⌘ off each event, since a quick ⌘R can be released before the frame runs.
+            let pressed = |k: Key, cmd: bool, repeats: bool| {
+                i.events.iter().any(|e| {
+                    matches!(e, egui::Event::Key { key, pressed: true, repeat, modifiers, .. }
+                        if *key == k && modifiers.command == cmd && (repeats || !repeat))
+                })
             };
+            // Moves repeat while held. Actions don't, so a held ↵ opens one tab, not twenty.
+            let mv = |k: Key| pressed(k, false, true);
+            let once = |k: Key| pressed(k, false, false);
             (
-                !cmd && (i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::J)),
-                !cmd && (i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::K)),
-                !cmd && (once(Key::D) || once(Key::Backspace) || once(Key::Delete)),
-                !cmd && once(Key::Enter),
-                !cmd && once(Key::Space),
-                cmd && once(Key::R),
+                mv(Key::ArrowDown) || mv(Key::J),
+                mv(Key::ArrowUp) || mv(Key::K),
+                once(Key::D) || once(Key::Backspace) || once(Key::Delete),
+                once(Key::Enter),
+                once(Key::Space),
+                pressed(Key::R, true, false),
             )
         });
         let last = self.rows.len().saturating_sub(1);
@@ -192,6 +213,69 @@ impl App {
             self.fetch_now();
         }
         down || up
+    }
+
+    /// Shrink to a floating strip between rounds and grow back when mail lands.
+    /// The strip floats because macOS stops painting covered windows, and a
+    /// covered strip would miss the delivery. It never takes focus, so typing
+    /// elsewhere can't trash mail.
+    fn fit(&mut self, ctx: &egui::Context) {
+        use egui::{ViewportCommand as V, WindowLevel};
+        let (outer, inner, focused) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.inner_rect, v.focused.unwrap_or(true))
+        });
+        if !focused {
+            self.peek = false;
+        }
+        let small = self.phase == Phase::Ready && self.rows.is_empty() && !self.peek;
+        if small == self.small {
+            return;
+        }
+        self.small = small;
+        if small {
+            self.big_at = outer.zip(inner).map(|(o, i)| Rect::from_min_size(o.min, i.size()));
+            ctx.send_viewport_cmd(V::MinInnerSize(SMALL));
+            ctx.send_viewport_cmd(V::InnerSize(SMALL));
+            ctx.send_viewport_cmd(V::Resizable(false));
+            ctx.send_viewport_cmd(V::WindowLevel(WindowLevel::AlwaysOnTop));
+            if let Some(at) = self.small_at {
+                ctx.send_viewport_cmd(V::OuterPosition(at));
+            }
+        } else {
+            self.small_at = outer.map(|r| r.min);
+            ctx.send_viewport_cmd(V::WindowLevel(WindowLevel::Normal));
+            ctx.send_viewport_cmd(V::Resizable(true));
+            ctx.send_viewport_cmd(V::MinInnerSize(BIG_MIN));
+            ctx.send_viewport_cmd(V::InnerSize(self.big_at.map_or(BIG, |r| r.size())));
+            if let Some(r) = self.big_at {
+                ctx.send_viewport_cmd(V::OuterPosition(r.min));
+            }
+        }
+    }
+
+    /// The small window: drag it anywhere, double-click to open the full one.
+    fn strip_small(&mut self, ui: &mut egui::Ui, p: &Palette, full: Rect) {
+        let drag = ui.interact(full, ui.scope_id().with("small"), Sense::click_and_drag());
+        if drag.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        if drag.double_clicked() {
+            self.peek = true;
+        }
+        let at = Pos2::new(full.left() + 80.0, full.center().y);
+        let painter = ui.painter();
+        match &self.error {
+            Some(e) => {
+                text(painter, at, Align2::LEFT_CENTER, "ERROR", mono(11.0), 1.0, p.alarm);
+                drag.on_hover_text(e);
+            }
+            None => {
+                let next = self.next.map(|t| t.format("NEXT %H:%M").to_string()).unwrap_or_default();
+                text(painter, at, Align2::LEFT_CENTER, next, mono(11.0), 1.0, p.text);
+                drag.on_hover_text("Double-click to open Post.");
+            }
+        }
     }
 
     fn fetch_now(&mut self) {
@@ -421,8 +505,14 @@ impl eframe::App for App {
         self.drain();
         let moved = if self.phase == Phase::Ready { self.keys(&ctx) } else { false };
 
+        self.fit(&ctx);
+
         let full = ui.max_rect();
         ui.painter().rect_filled(full, 0, p.screen);
+        if self.small {
+            self.strip_small(ui, p, full);
+            return;
+        }
         self.strip(ui, p, full);
         let area = Rect::from_min_max(Pos2::new(full.left(), full.top() + STRIP), Pos2::new(full.right(), full.bottom() - FOOT));
         self.screen(ui, p, area, moved);
