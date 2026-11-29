@@ -55,7 +55,7 @@ echo "==> Assembled $APP"
 if [[ "${1:-}" == "--zip" ]]; then
   ZIP=".build/Post-${VERSION}.zip"
   rm -f "$ZIP"
-  ditto -c -k --keepParent "$APP" "$ZIP"
+  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
   echo "==> Wrote $ZIP"
   exit 0
 fi
