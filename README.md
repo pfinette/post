@@ -27,5 +27,5 @@ The refresh token lives in the Keychain (service `local.post`). State lives in `
 
 ## Development
 
-- `cargo test` covers the schedule and header parsing.
-- `POST_DEMO=1 cargo run` runs on canned mail with no network and no saved state.
+- `swift test` covers the schedule, header parsing and the window sizes.
+- `POST_DEMO=1 swift run` runs on canned mail with no network and no saved state. `POST_DEMO=empty` shows the strip.

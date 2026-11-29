@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 
 # Build Post.app and install it to /Applications/Werkzeuge.
-# Pass --keep to leave target/ in place for a faster next build.
+# Pass --build-only to stop after assembling .build/Post.app.
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-echo "==> Building release binary"
-cargo build --release
+echo "==> Building the app"
+swift build -c release
 
-APP="target/Post.app"
+APP=".build/Post.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/post "$APP/Contents/MacOS/Post"
+cp "$(swift build -c release --show-bin-path)/Post" "$APP/Contents/MacOS/Post"
 
-ICONSET="target/Post.iconset"
+ICONSET=".build/Post.iconset"
 rm -rf "$ICONSET"
 mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
@@ -24,7 +24,7 @@ done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Post.icns"
 rm -rf "$ICONSET"
 
-VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+VERSION=0.2.0
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -38,7 +38,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
@@ -47,13 +47,22 @@ PLIST
 
 # Ad-hoc signature. The app is not notarized.
 codesign --force --deep --sign - "$APP"
+echo "==> Assembled $APP"
+[[ "${1:-}" == "--build-only" ]] && exit 0
+
+# Replace a running copy, then start the new one.
+RUNNING=0
+if pgrep -xq Post; then
+  RUNNING=1
+  osascript -e 'quit app "Post"'
+  for _ in {1..50}; do pgrep -xq Post || break; sleep 0.2; done
+  if pgrep -xq Post; then echo "Post didn't quit. Quit it and rerun." >&2; exit 1; fi
+fi
+
 APPS_DIR="${APPS_DIR:-/Applications/Werkzeuge}"
 mkdir -p "$APPS_DIR"
 rm -rf "$APPS_DIR/Post.app"
 cp -R "$APP" "$APPS_DIR/"
 echo "==> Installed $APPS_DIR/Post.app"
-
-if [[ "${1:-}" != "--keep" ]]; then
-  echo "==> Cleaning build tree"
-  cargo clean
-fi
+[[ $RUNNING == 1 ]] && open "$APPS_DIR/Post.app"
+true
