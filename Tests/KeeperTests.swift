@@ -4,31 +4,35 @@ import XCTest
 
 @MainActor
 final class KeeperTests: XCTestCase {
-    func testEachSizeReturnsToItsOwnSpot() {
+    func testWindowAndButtonEachReturnToTheirSpot() {
         let prefix = "test-\(UUID().uuidString)."
-        defer { ["bigFrame", "smallOrigin"].forEach { UserDefaults.standard.removeObject(forKey: prefix + $0) } }
+        defer { ["bigFrame", "buttonOrigin"].forEach { UserDefaults.standard.removeObject(forKey: prefix + $0) } }
         let screen = NSScreen.main!.visibleFrame
-        let w = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
+        let w = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: Keeper.button), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         let big = NSRect(x: screen.minX + 100, y: screen.minY + 100, width: 560, height: 520)
         w.setFrame(big, display: false)
-        let k = Keeper(window: w, prefix: prefix)
+        let k = Keeper(window: w, panel: p, prefix: prefix)
 
-        // Shrinking keeps the top-left corner and floats.
-        k.apply(small: true)
-        XCTAssertEqual(w.frame.size, Keeper.small)
-        XCTAssertEqual(w.frame.maxY, big.maxY)
-        XCTAssertEqual(w.level, .floating)
+        // Launch with an empty round: only the button shows.
+        k.apply(small: true, activate: false)
+        XCTAssertFalse(w.isVisible)
+        XCTAssertTrue(p.isVisible)
 
-        // The user tucks the strip into a corner.
-        let corner = NSPoint(x: screen.maxX - Keeper.small.width, y: screen.maxY - Keeper.small.height)
-        w.setFrameOrigin(corner)
-
-        k.apply(small: false)
+        // The user drags the button into a corner, then mail lands.
+        let corner = NSPoint(x: screen.maxX - 56, y: screen.maxY - 56)
+        p.setFrameOrigin(corner)
+        k.apply(small: false, activate: false)
+        XCTAssertTrue(w.isVisible)
+        XCTAssertFalse(p.isVisible)
         XCTAssertEqual(w.frame, big)
-        XCTAssertEqual(w.level, .normal)
-        XCTAssertTrue(w.styleMask.contains(.resizable))
 
-        k.apply(small: true)
-        XCTAssertEqual(w.frame.origin, corner)
+        // The user moves the window, triages everything, and the button returns to its corner.
+        let moved = big.offsetBy(dx: 40, dy: -30)
+        w.setFrame(moved, display: false)
+        k.apply(small: true, activate: false)
+        XCTAssertEqual(p.frame.origin, corner)
+        k.apply(small: false, activate: false)
+        XCTAssertEqual(w.frame, moved)
     }
 }

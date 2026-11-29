@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 
-# Build Post.app and install it to /Applications/Werkzeuge.
+# Build Post.app (universal: Apple Silicon and Intel) and install it to /Applications/Werkzeuge.
 # Pass --build-only to stop after assembling .build/Post.app.
+# Pass --zip to also write .build/Post-<version>.zip for a GitHub release, then stop.
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "==> Building the app"
-swift build -c release
+ARCHS=(--arch arm64 --arch x86_64)
+swift build -c release "${ARCHS[@]}"
 
 APP=".build/Post.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$(swift build -c release --show-bin-path)/Post" "$APP/Contents/MacOS/Post"
+cp "$(swift build -c release "${ARCHS[@]}" --show-bin-path)/Post" "$APP/Contents/MacOS/Post"
 
 ICONSET=".build/Post.iconset"
 rm -rf "$ICONSET"
@@ -23,6 +25,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Post.icns"
 rm -rf "$ICONSET"
+cp assets/posthorn.svg "$APP/Contents/Resources/posthorn.svg"
 
 VERSION=0.2.0
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -49,6 +52,13 @@ PLIST
 codesign --force --deep --sign - "$APP"
 echo "==> Assembled $APP"
 [[ "${1:-}" == "--build-only" ]] && exit 0
+if [[ "${1:-}" == "--zip" ]]; then
+  ZIP=".build/Post-${VERSION}.zip"
+  rm -f "$ZIP"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  echo "==> Wrote $ZIP"
+  exit 0
+fi
 
 # Replace a running copy, then start the new one.
 RUNNING=0

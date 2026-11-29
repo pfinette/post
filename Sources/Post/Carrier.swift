@@ -11,7 +11,15 @@ struct Saved: Codable {
     var every: Int
     var early_day: String
     var early: Int
+    /// Ids the last round's search listed. Rounds overlap, and these keep the overlap from showing mail twice.
+    var seen: [String]?
+    /// The round on screen, so a quit or an update mid-round doesn't lose what is left of it.
+    var rows: [Mail]?
 }
+
+/// Gmail's search can lag behind delivery by a few seconds. Each round looks this far back past
+/// the last one, so mail that landed just before a round but wasn't searchable yet still shows.
+private let overlap: TimeInterval = 600
 
 enum Act { case open, trash, keep }
 
@@ -20,14 +28,19 @@ final class Carrier: ObservableObject {
     enum Phase { case starting, needClient, needSignIn, signingIn, ready }
 
     @Published private(set) var phase = Phase.starting
-    @Published private(set) var rows: [Mail] = []
+    @Published private(set) var rows: [Mail] = [] {
+        didSet {
+            saved.rows = rows
+            save()
+        }
+    }
     @Published var sel = 0
     /// Rows handled since the list was last empty. Lights the meter.
     @Published private(set) var done = 0
     @Published private(set) var delivered: Date?
     @Published private(set) var saved: Saved
     @Published private(set) var error: String?
-    /// The full window, opened from the strip. Shrinks again when Post loses focus.
+    /// The full window, opened from the button. Gives way to the button again when Post loses focus.
     @Published var peek = false
 
     let demo = ProcessInfo.processInfo.environment["POST_DEMO"] != nil
@@ -43,10 +56,14 @@ final class Carrier: ObservableObject {
     init() {
         let file = demo ? nil : (try? Data(contentsOf: Paths.state)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         saved = file ?? Saved(last: Int64(Date().timeIntervalSince1970) - 3600, every: 60, early_day: "", early: 0)
+        rows = saved.rows ?? []
+        if !rows.isEmpty { delivered = Date(timeIntervalSince1970: TimeInterval(saved.last)) }
         connect()
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { [weak self] in self?.tick() }
         }
+        // Lets macOS batch the wakeups. A round a few seconds late is fine.
+        timer?.tolerance = 10
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { [weak self] in self?.tick() }
         }
@@ -100,18 +117,21 @@ final class Carrier: ObservableObject {
         tick()
     }
 
-    /// One round: unread inbox mail in [last, now), so mail that lands mid-fetch comes once, next round.
+    /// One round: unread inbox mail in [last - overlap, now), minus what the last round already listed.
     private func deliver() {
         guard !fetching else { return }
         fetching = true
         let now = Date()
-        let after = Date(timeIntervalSince1970: TimeInterval(saved.last))
+        let after = Date(timeIntervalSince1970: TimeInterval(saved.last)).addingTimeInterval(-overlap)
+        let skip = Set(saved.seen ?? [])
         Task {
             defer { fetching = false }
             do {
                 let mail: [Mail]
                 if let gmail {
-                    mail = try await gmail.unread(after: after, before: now)
+                    let round = try await gmail.unread(after: after, before: now, skip: skip)
+                    mail = round.mail
+                    saved.seen = Array(round.listed)
                     email = await gmail.email
                 } else if demo {
                     mail = Self.demoMail(now)
@@ -168,6 +188,12 @@ final class Carrier: ObservableObject {
         sel = min(sel, max(rows.count - 1, 0))
     }
 
+    func keepAll() {
+        done += rows.count
+        rows = []
+        sel = 0
+    }
+
     func move(_ step: Int) {
         sel = min(max(sel + step, 0), max(rows.count - 1, 0))
     }
@@ -184,11 +210,13 @@ final class Carrier: ObservableObject {
         try? data.write(to: Paths.state, options: .atomic)
     }
 
-    private static func today() -> String {
+    private static let dayFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
-    }
+        return f
+    }()
+
+    private static func today() -> String { dayFormat.string(from: Date()) }
 
     private static func describe(_ e: Error) -> String {
         switch e {
@@ -198,7 +226,7 @@ final class Carrier: ObservableObject {
         }
     }
 
-    /// `POST_DEMO=empty` delivers nothing, to show the strip.
+    /// `POST_DEMO=empty` delivers nothing, to show the button.
     private static func demoMail(_ now: Date) -> [Mail] {
         if ProcessInfo.processInfo.environment["POST_DEMO"] == "empty" { return [] }
         return [

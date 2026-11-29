@@ -1,16 +1,15 @@
+import AppKit
 import SwiftUI
 
-// The whole window is the screen. Between rounds it is only the strip: the
-// traffic lights and the next delivery time.
+// The whole window is the screen. Between rounds Post shows only the
+// floating button.
 
 struct RootView: View {
     @ObservedObject var c: Carrier
 
     var body: some View {
-        Group {
-            if c.small { SmallStrip(c: c) } else { Full(c: c) }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Full(c: c)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.screen)
         .ignoresSafeArea()
     }
@@ -26,24 +25,54 @@ private func clock(_ d: Date?) -> String {
     d.map(clockFormat.string) ?? "--:--"
 }
 
-/// Double-click to open the full window. The window drags by any part of it.
-private struct SmallStrip: View {
+/// The posthorn in a ring that fills as the next round nears. Click to open Post, drag to move it.
+struct FloatButton: View {
     @ObservedObject var c: Carrier
+    let panel: NSPanel
+    @State private var grab: (mouse: NSPoint, origin: NSPoint)?
+
+    /// The Bundespost posthorn, drawn from its SVG so it stays sharp at any size.
+    static let horn: NSImage? = {
+        let dev = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../assets/posthorn.svg").standardized
+        return NSImage(contentsOf: Bundle.main.url(forResource: "posthorn", withExtension: "svg") ?? dev)
+    }()
 
     var body: some View {
-        HStack {
-            if let e = c.error {
-                Word(text: "Error", font: Theme.mono(11), tracking: 1, color: Theme.alarm).help(e)
-            } else {
-                Word(text: "Next \(clock(c.next))", font: Theme.mono(11), tracking: 1, color: Theme.text)
+        TimelineView(.periodic(from: .now, by: 30)) { t in
+            let every = Double(c.saved.every * 60)
+            let gone = min(max(1 - c.next.timeIntervalSince(t.date) / every, 0), 1)
+            // Bundespost yellow and black in both themes, like the original mark.
+            ZStack {
+                Circle().fill(Theme.postYellow)
+                Circle().inset(by: 3.5).stroke(Theme.postBlack.opacity(0.18), lineWidth: 3)
+                Circle().inset(by: 3.5)
+                    .trim(from: 0, to: c.error == nil ? gone : 1)
+                    .stroke(c.error == nil ? Theme.postBlack : Theme.postRed, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                if let h = Self.horn {
+                    Image(nsImage: h).resizable().scaledToFit().frame(width: 22)
+                }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.leading, 80)
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { c.peek = true }
-        .help("Double-click to open Post.")
+        .frame(width: Keeper.button.width, height: Keeper.button.height)
+        .contentShape(Circle())
+        .gesture(
+            // Screen coordinates, because the panel moves under the gesture's own frame.
+            DragGesture(minimumDistance: 3)
+                .onChanged { _ in
+                    let mouse = NSEvent.mouseLocation
+                    let g = grab ?? (mouse, panel.frame.origin)
+                    grab = g
+                    panel.setFrameOrigin(NSPoint(x: g.origin.x + mouse.x - g.mouse.x, y: g.origin.y + mouse.y - g.mouse.y))
+                }
+                .onEnded { _ in grab = nil }
+        )
+        .onTapGesture { c.peek = true }
+        .help(c.error ?? "Next delivery \(clock(c.next)). Click to open Post.")
+        .accessibilityElement()
+        .accessibilityLabel(c.error == nil ? "Post, next delivery \(clock(c.next))" : "Post, error")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { c.peek = true }
     }
 }
 
@@ -201,6 +230,8 @@ private struct Row: View {
         .onTapGesture { act(.open) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction(named: "Keep") { act(.keep) }
+        .accessibilityAction(named: "Trash") { act(.trash) }
     }
 
     /// Today's mail shows its time; older mail its weekday.

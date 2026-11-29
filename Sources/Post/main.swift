@@ -2,14 +2,15 @@ import AppKit
 import Combine
 import SwiftUI
 
-// Post: Gmail delivered on a schedule. Between rounds the window shrinks to a
-// floating strip with the next delivery time. A round lists sender and
-// subject; each message is trashed, opened in Gmail, or kept unread.
+// Post: Gmail delivered on a schedule. Between rounds the window gives way to
+// a floating posthorn button. A round lists sender and subject; each message
+// is trashed, opened in Gmail, or kept unread.
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let carrier = Carrier()
     private var window: NSWindow!
+    private var panel: NSPanel!
     private var keeper: Keeper!
     private var watch: AnyCancellable?
 
@@ -24,7 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Keeper.big),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            // No minimize: the button is Post's minimized state, and a minimized window would hide a round.
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
         window.title = "Post"
@@ -33,19 +35,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isMovableByWindowBackground = true
         window.backgroundColor = Theme.screenNS
         window.contentMinSize = Keeper.bigMin
+        window.delegate = self
+        // A round that lands while you're on another Space opens on the one you're looking at.
+        window.collectionBehavior = .moveToActiveSpace
         let host = NSHostingView(rootView: RootView(c: carrier))
         host.sizingOptions = []
         window.contentView = host
-        keeper = Keeper(window: window, prefix: carrier.demo ? "demo." : "")
-        keeper.restoreBig()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
 
-        // Resize whenever the round empties or fills. The sink runs before the change lands, so read it next turn.
+        // The button: borderless, never focused, above other windows on every Space.
+        panel = NSPanel(contentRect: NSRect(origin: .zero, size: Keeper.button), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        let button = NSHostingView(rootView: FloatButton(c: carrier, panel: panel))
+        button.sizingOptions = []
+        panel.contentView = button
+
+        keeper = Keeper(window: window, panel: panel, prefix: carrier.demo ? "demo." : "")
+        keeper.restore()
+        // Swap whenever the round empties or fills. The sink runs before the change lands, so read it next turn.
         watch = carrier.objectWillChange.sink { [weak self] in
-            DispatchQueue.main.async { self.map { $0.keeper.apply(small: $0.carrier.small) } }
+            DispatchQueue.main.async { self.map { $0.keeper.apply(small: $0.carrier.small, activate: $0.carrier.peek) } }
         }
-        keeper.apply(small: carrier.small)
+        keeper.apply(small: carrier.small, activate: true)
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.carrier.peek = false }
         }
@@ -55,7 +70,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Closing keeps what is left of the round, unread in the inbox, and goes back to the button.
+    /// Before Post is signed in there is no button, so closing quits.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard carrier.phase == .ready else {
+            NSApp.terminate(nil)
+            return false
+        }
+        carrier.keepAll()
+        carrier.peek = false
+        return false
+    }
+
+    /// A Dock click opens the full window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        carrier.peek = true
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { keeper.save() }
 
     /// Triage keys. Moves repeat while held; actions don't, so a held ↵ opens one tab, not twenty.
     private struct Key: Sendable {
@@ -100,55 +133,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func fetchNow() { carrier.fetchNow() }
 }
 
-/// Moves the window between its two sizes. Each size returns to where it last sat, across restarts.
+/// Swaps the full window and the button. Each returns to where it last sat, across restarts.
 @MainActor
 final class Keeper {
     static let big = NSSize(width: 560, height: 520)
     static let bigMin = NSSize(width: 440, height: 320)
-    static let small = NSSize(width: 196, height: 32)
+    static let button = NSSize(width: 40, height: 40)
 
     private let window: NSWindow
+    private let panel: NSPanel
     private let bigKey: String
-    private let smallKey: String
-    private var isSmall = false
+    private let buttonKey: String
+    /// Nil until the first swap, so launch shows exactly one of the two.
+    private var isSmall: Bool?
 
-    init(window: NSWindow, prefix: String) {
+    init(window: NSWindow, panel: NSPanel, prefix: String) {
         self.window = window
+        self.panel = panel
         bigKey = prefix + "bigFrame"
-        smallKey = prefix + "smallOrigin"
+        buttonKey = prefix + "buttonOrigin"
     }
 
-    func restoreBig() {
+    func restore() {
         if let f = saved(bigKey).map(NSRectFromString), onScreen(f) {
             window.setFrame(f, display: false)
         } else {
             window.center()
         }
+        if let o = saved(buttonKey).map(NSPointFromString), onScreen(NSRect(origin: o, size: Self.button)) {
+            panel.setFrameOrigin(o)
+        } else if let s = NSScreen.main?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: s.maxX - Self.button.width - 16, y: s.maxY - Self.button.height - 16))
+        }
     }
 
-    func apply(small: Bool) {
+    func apply(small: Bool, activate: Bool) {
         guard small != isSmall else { return }
+        if isSmall != nil { save() }
         isSmall = small
-        let d = UserDefaults.standard
-        let f = window.frame
         if small {
-            d.set(NSStringFromRect(f), forKey: bigKey)
-            window.styleMask.remove(.resizable)
-            window.contentMinSize = Self.small
-            var origin = saved(smallKey).map(NSPointFromString) ?? NSPoint(x: f.minX, y: f.maxY - Self.small.height)
-            if !onScreen(NSRect(origin: origin, size: Self.small)) { origin = NSPoint(x: f.minX, y: f.maxY - Self.small.height) }
-            window.setFrame(NSRect(origin: origin, size: Self.small), display: true)
-            // Floats so it stays in sight in its corner. It never takes focus, so typing elsewhere can't trigger triage keys.
-            window.level = .floating
+            window.orderOut(nil)
+            panel.orderFrontRegardless()
         } else {
-            d.set(NSStringFromPoint(f.origin), forKey: smallKey)
-            window.level = .normal
-            window.styleMask.insert(.resizable)
-            window.contentMinSize = Self.bigMin
-            var big = saved(bigKey).map(NSRectFromString) ?? NSRect(x: f.minX, y: f.maxY - Self.big.height, width: Self.big.width, height: Self.big.height)
-            if !onScreen(big) { big.origin = NSPoint(x: f.minX, y: f.maxY - big.height) }
-            window.setFrame(big, display: true)
+            panel.orderOut(nil)
+            if activate {
+                // The button never takes focus, so a click on it doesn't count as asking. Force it.
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            } else {
+                // Mail landed. Show it without taking focus, so typing elsewhere can't trigger triage keys.
+                window.orderFrontRegardless()
+            }
         }
+    }
+
+    /// Remember where whichever one is showing sits now.
+    func save() {
+        let d = UserDefaults.standard
+        if window.isVisible { d.set(NSStringFromRect(window.frame), forKey: bigKey) }
+        if panel.isVisible { d.set(NSStringFromPoint(panel.frame.origin), forKey: buttonKey) }
     }
 
     private func saved(_ key: String) -> String? { UserDefaults.standard.string(forKey: key) }

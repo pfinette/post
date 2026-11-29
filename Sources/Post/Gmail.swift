@@ -7,7 +7,7 @@ import Security
 // Gmail over REST. OAuth for a desktop client with a loopback redirect and
 // PKCE, then three calls: list unread inbox mail, read its headers, trash it.
 
-struct Mail: Identifiable, Equatable, Sendable {
+struct Mail: Identifiable, Equatable, Sendable, Codable {
     let id: String
     let thread: String
     let from: String
@@ -135,8 +135,9 @@ actor Gmail {
         return Gmail(client: client, refresh: refresh)
     }
 
-    /// Unread inbox mail that arrived in [after, before), newest first.
-    func unread(after: Date, before: Date) async throws -> [Mail] {
+    /// Unread inbox mail that arrived in [after, before), newest first, minus the ids in `skip`.
+    /// Also returns every id the search listed, so the next round can skip them.
+    func unread(after: Date, before: Date, skip: Set<String>) async throws -> (mail: [Mail], listed: Set<String>) {
         if email.isEmpty {
             struct Profile: Decodable { let emailAddress: String }
             let p: Profile = try await get("/profile", [])
@@ -148,9 +149,11 @@ actor Gmail {
         let q = "in:inbox is:unread after:\(Int(after.timeIntervalSince1970)) before:\(Int(before.timeIntervalSince1970))"
         let list: List = try await get("/messages", [.init(name: "q", value: q), .init(name: "maxResults", value: "100")])
 
+        let listed = Set((list.messages ?? []).map(\.id))
+
         // Read headers eight at a time. Gmail allows about 50 reads a second per user.
         _ = try await token()
-        var refs = (list.messages ?? []).makeIterator()
+        var refs = (list.messages ?? []).filter { !skip.contains($0.id) }.makeIterator()
         let mail = try await withThrowingTaskGroup(of: Mail.self) { group in
             for _ in 0..<8 {
                 guard let ref = refs.next() else { break }
@@ -163,7 +166,7 @@ actor Gmail {
             }
             return out
         }
-        return mail.sorted { $0.at > $1.at }
+        return (mail.sorted { $0.at > $1.at }, listed)
     }
 
     private func message(_ id: String) async throws -> Mail {

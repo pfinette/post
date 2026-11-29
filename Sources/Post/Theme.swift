@@ -19,6 +19,10 @@ enum Theme {
     /// Amber as text, darkened on Paper to pass 4.5:1.
     static let accentText = dyn(0x8A5B00, 0xFFB020)
     static let alarm = dyn(0xB5342B, 0xFF6B5B)
+    /// The floating button keeps the Bundespost colors: RAL 1032 broom yellow and the mark's black.
+    static let postYellow = Color(nsColor: rgb(0xDDB20F))
+    static let postBlack = Color(nsColor: rgb(0x231F20))
+    static let postRed = Color(nsColor: rgb(0xB5342B))
 
     static func din(_ size: CGFloat) -> Font {
         Font(NSFont(name: "DINAlternate-Bold", size: size) ?? .systemFont(ofSize: size, weight: .semibold))
