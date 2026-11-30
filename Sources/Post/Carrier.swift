@@ -23,6 +23,13 @@ private let overlap: TimeInterval = 600
 
 enum Act { case open, trash, keep }
 
+/// Removes the `gone` ids and keeps the selection on the same mail when it survives.
+func prune(_ rows: [Mail], sel: Int, gone: Set<String>) -> ([Mail], Int) {
+    let current = rows.indices.contains(sel) ? rows[sel].id : nil
+    let kept = rows.filter { !gone.contains($0.id) }
+    return (kept, kept.firstIndex { $0.id == current } ?? min(sel, max(kept.count - 1, 0)))
+}
+
 @MainActor
 final class Carrier: ObservableObject {
     enum Phase { case starting, needClient, needSignIn, signingIn, ready }
@@ -83,9 +90,7 @@ final class Carrier: ObservableObject {
             do {
                 let gone = Set(ids).subtracting(try await gmail.stillUnread(ids))
                 guard !gone.isEmpty else { return }
-                let current = rows.indices.contains(sel) ? rows[sel].id : nil
-                rows.removeAll { gone.contains($0.id) }
-                sel = rows.firstIndex { $0.id == current } ?? min(sel, max(rows.count - 1, 0))
+                (rows, sel) = prune(rows, sel: sel, gone: gone)
             } catch Fail.auth {
                 signOut()
             } catch {}

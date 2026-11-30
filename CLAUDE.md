@@ -10,7 +10,7 @@ SwiftUI app, no dependencies. See README.md for setup and keys.
 - `Sources/Post/Schedule.swift` — delivery slots on the wall clock
 - `Sources/Post/Views.swift` — SwiftUI screen, rows, footer, floating button
 - `Sources/Post/Theme.swift` — Doit's flat-form tokens with an amber accent, word controls
-- `Tests/` — schedule, header parsing, window and button swap
+- `Tests/` — schedule, header parsing, window and button swap, row pruning
 - `assets/posthorn.svg` — the Deutsche Bundespost posthorn (public domain). The button draws it directly
 - `assets/icon.swift` — renders `icon.png` from the SVG: `swift assets/icon.swift assets/posthorn.svg assets/icon.png`
 
