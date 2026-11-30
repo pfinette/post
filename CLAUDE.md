@@ -6,7 +6,7 @@ SwiftUI app, no dependencies. See README.md for setup and keys.
 
 - `Sources/Post/main.swift` — app delegate, window, menu, triage keys, `Keeper` (swaps the window and the button)
 - `Sources/Post/Carrier.swift` — schedule timer, rounds, state file, demo mail
-- `Sources/Post/Gmail.swift` — OAuth (loopback + PKCE), Keychain, list, metadata, trash
+- `Sources/Post/Gmail.swift` — OAuth (loopback + PKCE), Keychain, list, metadata, still-unread check, trash
 - `Sources/Post/Schedule.swift` — delivery slots on the wall clock
 - `Sources/Post/Views.swift` — SwiftUI screen, rows, footer, floating button
 - `Sources/Post/Theme.swift` — Doit's flat-form tokens with an amber accent, word controls

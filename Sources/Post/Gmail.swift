@@ -5,7 +5,7 @@ import Network
 import Security
 
 // Gmail over REST. OAuth for a desktop client with a loopback redirect and
-// PKCE, then three calls: list unread inbox mail, read its headers, trash it.
+// PKCE, then four calls: list unread inbox mail, read its headers, check it is still waiting, trash it.
 
 struct Mail: Identifiable, Equatable, Sendable, Codable {
     let id: String
@@ -190,6 +190,36 @@ actor Gmail {
         )
     }
 
+    /// The ids from `ids` that are still unread in the inbox. Mail read, archived or deleted elsewhere drops out.
+    func stillUnread(_ ids: [String]) async throws -> Set<String> {
+        _ = try await token()
+        var refs = ids.makeIterator()
+        return try await withThrowingTaskGroup(of: (String, Bool).self) { group in
+            for _ in 0..<8 {
+                guard let id = refs.next() else { break }
+                group.addTask { (id, try await self.waiting(id)) }
+            }
+            var out = Set<String>()
+            while let (id, live) = try await group.next() {
+                if live { out.insert(id) }
+                if let id = refs.next() { group.addTask { (id, try await self.waiting(id)) } }
+            }
+            return out
+        }
+    }
+
+    private func waiting(_ id: String) async throws -> Bool {
+        struct Labels: Decodable { let labelIds: [String]? }
+        do {
+            let m: Labels = try await get("/messages/\(id)", [.init(name: "format", value: "minimal")])
+            let labels = Set(m.labelIds ?? [])
+            return labels.contains("INBOX") && labels.contains("UNREAD")
+        } catch Status.code(404, _) {
+            // Deleted for good.
+            return false
+        }
+    }
+
     /// Move one message to Trash, where Gmail keeps it for 30 days.
     func trash(_ id: String) async throws {
         var req = URLRequest(url: URL(string: "\(Self.api)/messages/\(id)/trash")!)
@@ -224,10 +254,10 @@ actor Gmail {
         req.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
         do {
             return try JSONDecoder().decode(T.self, from: try await Self.send(req))
-        } catch {
+        } catch Status.code(401, let body) {
             // An API 401 means a stale access token, not a lost sign-in. Fetch a fresh one next time.
             access = nil
-            throw error
+            throw Status.code(401, body)
         }
     }
 

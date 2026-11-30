@@ -65,9 +65,31 @@ final class Carrier: ObservableObject {
         // Lets macOS batch the wakeups. A round a few seconds late is fine.
         timer?.tolerance = 10
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { [weak self] in self?.tick() }
+            MainActor.assumeIsolated { [weak self] in
+                self?.recheck()
+                self?.tick()
+            }
         }
+        recheck()
         tick()
+    }
+
+    /// Drops rows on screen that were read, archived or deleted in Gmail while Post was closed or asleep.
+    /// A failed check keeps every row.
+    private func recheck() {
+        guard phase == .ready, let gmail, !rows.isEmpty else { return }
+        let ids = rows.map(\.id)
+        Task {
+            do {
+                let gone = Set(ids).subtracting(try await gmail.stillUnread(ids))
+                guard !gone.isEmpty else { return }
+                let current = rows.indices.contains(sel) ? rows[sel].id : nil
+                rows.removeAll { gone.contains($0.id) }
+                sel = rows.firstIndex { $0.id == current } ?? min(sel, max(rows.count - 1, 0))
+            } catch Fail.auth {
+                signOut()
+            } catch {}
+        }
     }
 
     private func connect() {
