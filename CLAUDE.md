@@ -22,4 +22,5 @@ SwiftUI app, no dependencies. See README.md for setup and keys.
 - `applicationShouldTerminateAfterLastWindowClosed` stays false. Hiding the window for the button would otherwise quit the app.
 - `~/.config/post/state.json` and the Keychain item `local.post` / `gmail-refresh-token` keep their shapes. New state fields must be optional (`SavedTests` checks an old file still loads). Changing either signs Pascal out or resets his schedule.
 - Rounds overlap the last one by 10 minutes, because Gmail's search lags delivery. `seen` holds the last round's listed ids so the overlap never shows mail twice. `rows` keeps the round on screen across a quit.
-- Test UI changes with `POST_DEMO=1` (canned mail) or `POST_DEMO=empty` (the button) only. `POST_APPEARANCE=light|dark` pins the theme.
+- Keys are keycaps. Only the sign-in key is lit (amber fill, ink legend, since white fails on amber). Fetch now stays plain because early fetches are what Post discourages. The interval is a position switch.
+- Test UI changes with `POST_DEMO=1` (canned mail), `POST_DEMO=empty` (the button) or `POST_DEMO=signin` (the sign-in screen) only. `POST_APPEARANCE=light|dark` pins the theme.

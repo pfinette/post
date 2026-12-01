@@ -100,7 +100,8 @@ final class Carrier: ObservableObject {
     private func connect() {
         if demo {
             email = "demo@example.com"
-            phase = .ready
+            // POST_DEMO=signin shows the sign-in screen.
+            phase = ProcessInfo.processInfo.environment["POST_DEMO"] == "signin" ? .needSignIn : .ready
         } else if let client = OAuthClient.load() {
             gmail = Gmail.stored(client)
             phase = gmail == nil ? .needSignIn : .ready
@@ -110,7 +111,7 @@ final class Carrier: ObservableObject {
     }
 
     func signIn() {
-        guard let client = OAuthClient.load() else { return phase = .needClient }
+        guard !demo, let client = OAuthClient.load() else { return phase = .needClient }
         phase = .signingIn
         Task {
             do {
@@ -132,7 +133,7 @@ final class Carrier: ObservableObject {
     }
 
     func fetchNow() {
-        guard phase == .ready else { return }
+        guard phase == .ready, !fetching else { return }
         saved.early = earlyToday + 1
         saved.early_day = Self.today()
         deliver()

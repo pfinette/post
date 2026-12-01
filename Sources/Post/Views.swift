@@ -121,7 +121,7 @@ private struct Screen: View {
         case .needSignIn:
             VStack(spacing: 18) {
                 Message(head: "Sign in", sentence: "Post needs Gmail access to list and trash mail.")
-                WordButton(title: "Sign in", signal: true) { c.signIn() }
+                TextKey(title: "Sign in", signal: true) { c.signIn() }
             }
         case .signingIn:
             Message(head: "Finish in your browser", sentence: "Post waits five minutes for Google's consent screen.")
@@ -214,9 +214,9 @@ private struct Row: View {
             Text(m.subject.isEmpty ? "(no subject)" : m.subject).font(Theme.sans(14)).foregroundStyle(Theme.dim).lineLimit(1)
             Spacer(minLength: 12)
             if selected || hovered {
-                HStack(spacing: 14) {
-                    WordButton(title: "Keep") { act(.keep) }
-                    WordButton(title: "Trash") { act(.trash) }
+                HStack(spacing: 8) {
+                    TextKey(title: "Keep", compact: true) { act(.keep) }
+                    TextKey(title: "Trash", compact: true) { act(.trash) }
                 }
             } else {
                 Text(when(m.at)).font(Theme.mono(11)).foregroundStyle(Theme.dim)
@@ -245,28 +245,23 @@ private struct Footer: View {
 
     var body: some View {
         HStack(alignment: .top) {
-            Printed(label: "Every min") {
-                HStack(spacing: 16) {
-                    ForEach(Schedule.choices, id: \.self) { n in
-                        Word(text: "\(n)", font: Theme.din(12), color: n == c.saved.every ? Theme.text : Theme.dim)
-                            .frame(height: 24)
-                            .contentShape(Rectangle())
-                            .onTapGesture { c.setEvery(n) }
-                            .accessibilityAddTraits(n == c.saved.every ? [.isButton, .isSelected] : .isButton)
-                    }
+            Printed(label: "Minutes") {
+                PositionSwitch(positions: Schedule.choices.map(String.init), selected: Schedule.choices.firstIndex(of: c.saved.every) ?? 0) {
+                    c.setEvery(Schedule.choices[$0])
                 }
+                .frame(height: 26)
             }
             Spacer(minLength: 12)
             if c.phase == .ready && !c.rows.isEmpty {
                 ViewThatFits {
                     Word(text: "↵ Open   D Trash   Space Keep", font: Theme.mono(10.5), tracking: 0.6, color: Theme.faint)
-                        .frame(height: 24)
+                        .frame(height: 26)
                     Color.clear.frame(width: 0, height: 0)
                 }
                 Spacer(minLength: 12)
             }
             VStack(alignment: .trailing, spacing: 6) {
-                WordButton(title: "Fetch now", enabled: c.phase == .ready) { c.fetchNow() }
+                TextKey(title: "Fetch now", enabled: c.phase == .ready) { c.fetchNow() }
                     .help("Pull the next round early. Post counts each one.")
                 Word(text: "⌘R", font: Theme.din(10)).frame(height: 14)
             }

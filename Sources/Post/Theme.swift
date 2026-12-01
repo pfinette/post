@@ -16,6 +16,12 @@ enum Theme {
     static let rowSel = dyn(0xEEEDE8, 0x34363B)
     static let rowHi = dyn(0xF2F1EC, 0x2E3034)
     static let accentFill = dyn(0xF0A020, 0xFFB020)
+    /// Keycaps sit a step lighter than the screen. The lit key's legend is ink, since white fails on amber.
+    static let keyFace = dyn(0xFFFFFF, 0x34363B)
+    static let keyEdge = dyn(0xD3D0C8, 0x4A4D53)
+    static let onAccent = dyn(0x1C1C1B, 0x1C1C1B)
+    /// A switch's raised position, lighter than its track in both themes.
+    static let thumb = dyn(0xFFFFFF, 0x55595F)
     /// Amber as text, darkened on Paper to pass 4.5:1.
     static let accentText = dyn(0x8A5B00, 0xFFB020)
     static let alarm = dyn(0xB5342B, 0xFF6B5B)
@@ -69,26 +75,68 @@ struct Printed<Content: View>: View {
     }
 }
 
-/// A word that works as a button.
-struct WordButton: View {
+/// A key: its legend on a capsule. The lit one is the main action on the screen.
+struct TextKey: View {
     let title: String
     var signal = false
     var enabled = true
+    var compact = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Word(text: title, color: signal ? Theme.accentText : (enabled ? Theme.text : Theme.btnOff))
-                .frame(minHeight: 24)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(Pressed())
-        .disabled(!enabled)
+        Button(action: action) { Text(title) }
+            .buttonStyle(KeyStyle(signal: signal, enabled: enabled, compact: compact))
+            .disabled(!enabled)
     }
+}
 
-    private struct Pressed: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.opacity(configuration.isPressed ? 0.5 : 1)
+private struct KeyStyle: ButtonStyle {
+    let signal: Bool
+    let enabled: Bool
+    let compact: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let lit = signal && enabled
+        configuration.label
+            .font(Theme.din(compact ? 10 : 11))
+            .tracking(1)
+            .textCase(.uppercase)
+            .lineLimit(1)
+            .foregroundStyle(lit ? Theme.onAccent : enabled ? Theme.text : Theme.btnOff)
+            .padding(.horizontal, compact ? 8 : 12)
+            .frame(height: compact ? 20 : 26)
+            .background(Capsule().fill(lit ? Theme.accentFill : Theme.keyFace))
+            .overlay(Capsule().strokeBorder(lit ? Theme.accentText.opacity(0.5) : Theme.keyEdge, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+/// A switch with its positions printed on it. The selected one is a raised thumb on an unlit track.
+struct PositionSwitch: View {
+    let positions: [String]
+    let selected: Int
+    let choose: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(positions.enumerated()), id: \.offset) { i, title in
+                let on = i == selected
+                Button { choose(i) } label: {
+                    Text(title).font(Theme.din(10)).tracking(1)
+                        .foregroundStyle(on ? Theme.text : Theme.dim)
+                        .padding(.horizontal, 12)
+                        .frame(height: 20)
+                        .background(Capsule().fill(on ? Theme.thumb : .clear))
+                        .overlay(Capsule().strokeBorder(on ? Theme.keyEdge : .clear, lineWidth: 1))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
+        .padding(2)
+        .background(Capsule().fill(Theme.unlit))
+        .fixedSize()
     }
 }
