@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Build Post.app (universal: Apple Silicon and Intel) and install it to /Applications/Werkzeuge.
-# Pass --build-only to stop after assembling .build/Post.app.
+# Pass --build-only to stop after assembling .build/bundle.noindex/Post.app.
 # Pass --zip to also write .build/Post-<version>.zip for a GitHub release, then stop.
 
 set -euo pipefail
@@ -11,7 +11,8 @@ echo "==> Building the app"
 ARCHS=(--arch arm64 --arch x86_64)
 swift build -c release "${ARCHS[@]}"
 
-APP=".build/Post.app"
+# Assembled in a .noindex folder, so Spotlight and Alfred don't list a second copy.
+APP=".build/bundle.noindex/Post.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release "${ARCHS[@]}" --show-bin-path)/Post" "$APP/Contents/MacOS/Post"

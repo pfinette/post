@@ -81,7 +81,7 @@ Needs the Xcode command-line tools (`xcode-select --install`) with Swift 6.
 ```sh
 git clone https://github.com/pfinette/post.git
 cd post
-./install.sh --build-only   # builds .build/Post.app
+./install.sh --build-only   # builds .build/bundle.noindex/Post.app
 ./install.sh                # also copies it to /Applications/Werkzeuge
 ```
 
