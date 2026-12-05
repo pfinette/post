@@ -120,18 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
 
-    /// New mail opens under the button, or in the middle of the screen when the button is hidden.
+    /// New mail opens where the main window does: centered across, a little above the middle.
     private func syncComposer() {
         if carrier.composing == composer.isVisible { return }
         guard carrier.composing else { return composer.orderOut(nil) }
-        if panel.isVisible, let s = (panel.screen ?? NSScreen.main)?.visibleFrame {
-            let size = composer.frame.size
-            let x = min(max(panel.frame.minX, s.minX + 8), s.maxX - size.width - 8)
-            let y = max(panel.frame.minY - 8 - size.height, s.minY + 8)
-            composer.setFrameOrigin(NSPoint(x: x, y: y))
-        } else {
-            composer.center()
-        }
+        composer.center()
         NSApp.activate(ignoringOtherApps: true)
         composer.makeKeyAndOrderFront(nil)
     }
