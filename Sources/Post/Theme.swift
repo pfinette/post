@@ -20,7 +20,7 @@ enum Theme {
     static let postBlack = Color(nsColor: rgb(0x231F20))
     static let postRed = Color(nsColor: rgb(0xB5342B))
 
-    /// IBM Plex Sans when it is installed. SwiftUI falls back to the system font when it isn't.
+    /// IBM Plex Sans, bundled in Contents/Resources/Fonts. SwiftUI falls back to the system font if it fails to load.
     static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .custom("IBM Plex Sans", size: size).weight(weight)
     }

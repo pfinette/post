@@ -387,9 +387,9 @@ final class Carrier: ObservableObject {
         }
     }
 
-    /// `POST_DEMO=empty` delivers nothing, to show the button.
+    /// `POST_DEMO=empty` delivers nothing, to show the button. `pen` also slides out the pen disc.
     private static func demoLetters(_ now: Date) -> [Letter] {
-        if ProcessInfo.processInfo.environment["POST_DEMO"] == "empty" { return [] }
+        if ["empty", "pen"].contains(ProcessInfo.processInfo.environment["POST_DEMO"]) { return [] }
         let mail = [
             ("Lena Hoffmann <lena.hoffmann@esade.edu>", "Re: ESADE masterclass dates for March"),
             ("Substack <no-reply@substack.com>", "Your weekly stats for radical Briefing"),

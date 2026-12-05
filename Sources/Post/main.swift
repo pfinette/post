@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         keeper.apply(small: carrier.small, activate: true)
+        if ProcessInfo.processInfo.environment["POST_DEMO"] == "pen" { hover(true) }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.carrier.peek = false }
         }
