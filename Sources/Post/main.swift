@@ -59,8 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         button.hover = { [weak self] in self?.hover($0) }
         panel.contentView = button
 
+        // About 72 characters of 15 pt Plex per line.
         composer = NSWindow(
-            contentRect: NSRect(origin: .zero, size: NSSize(width: 460, height: 420)),
+            contentRect: NSRect(origin: .zero, size: NSSize(width: 540, height: 420)),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
