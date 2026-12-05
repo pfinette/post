@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
+import SwiftUI
 
-// The mail carrier: the schedule, the Gmail connection and the round on screen.
-// A 30-second timer and the wake notification check whether a round is due.
+// The mail carrier: the schedule, the Gmail connection, the round on screen,
+// and the reader and drafts. A 30-second timer and the wake notification check
+// whether a round is due.
 
 /// What survives a restart, in ~/.config/post/state.json. The Rust build wrote the same shape.
 struct Saved: Codable {
@@ -33,17 +35,29 @@ func prune(_ rows: [Mail], sel: Int, gone: Set<String>) -> ([Mail], Int) {
 @MainActor
 final class Carrier: ObservableObject {
     enum Phase { case starting, needClient, needSignIn, signingIn, ready }
+    enum Mode { case list, read, reply }
 
     @Published private(set) var phase = Phase.starting
     @Published private(set) var rows: [Mail] = [] {
         didSet {
             saved.rows = rows
             save()
+            if rows.isEmpty && mode == .read { mode = .list }
         }
     }
     @Published var sel = 0
-    /// Rows handled since the list was last empty. Lights the meter.
-    @Published private(set) var done = 0
+    @Published var mode = Mode.list
+    /// Bodies of the mail on screen, in memory only.
+    @Published private(set) var letters: [String: Letter] = [:]
+    /// Set while replying in the main window.
+    @Published private(set) var reply: Draft?
+    /// The New mail window's draft, shown while `composing`.
+    let compose = Draft()
+    @Published var composing = false
+    /// The pen disc beside the posthorn, on the side with room. Nil while it's tucked away.
+    @Published var pen: HorizontalEdge?
+    /// A short message in the top bar, gone after a few seconds.
+    @Published private(set) var notice: String?
     @Published private(set) var delivered: Date?
     @Published private(set) var saved: Saved
     @Published private(set) var error: String?
@@ -51,21 +65,26 @@ final class Carrier: ObservableObject {
     @Published var peek = false
 
     let demo = ProcessInfo.processInfo.environment["POST_DEMO"] != nil
+    let book: Book
+    private(set) var email = ""
     private var gmail: Gmail?
-    private var email = ""
     private var fetching = false
+    private var loading = Set<String>()
     private var timer: Timer?
 
-    var small: Bool { phase == .ready && rows.isEmpty && !peek }
+    var small: Bool { phase == .ready && rows.isEmpty && !peek && reply == nil }
     var next: Date { Schedule.nextSlot(after: Date(timeIntervalSince1970: TimeInterval(saved.last)), every: saved.every) }
     var earlyToday: Int { saved.early_day == Self.today() ? saved.early : 0 }
+    var current: Mail? { rows.indices.contains(sel) ? rows[sel] : nil }
 
     init() {
         let file = demo ? nil : (try? Data(contentsOf: Paths.state)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         saved = file ?? Saved(last: Int64(Date().timeIntervalSince1970) - 3600, every: 60, early_day: "", early: 0)
+        book = Book(demo: demo)
         rows = saved.rows ?? []
         if !rows.isEmpty { delivered = Date(timeIntervalSince1970: TimeInterval(saved.last)) }
         connect()
+        book.load(ask: false)
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { [weak self] in self?.tick() }
         }
@@ -91,6 +110,7 @@ final class Carrier: ObservableObject {
                 let gone = Set(ids).subtracting(try await gmail.stillUnread(ids))
                 guard !gone.isEmpty else { return }
                 (rows, sel) = prune(rows, sel: sel, gone: gone)
+                gone.forEach { letters[$0] = nil }
             } catch Fail.auth {
                 signOut()
             } catch {}
@@ -99,12 +119,13 @@ final class Carrier: ObservableObject {
 
     private func connect() {
         if demo {
-            email = "demo@example.com"
+            email = "me@example.org"
             // POST_DEMO=signin shows the sign-in screen.
             phase = ProcessInfo.processInfo.environment["POST_DEMO"] == "signin" ? .needSignIn : .ready
         } else if let client = OAuthClient.load() {
             gmail = Gmail.stored(client)
             phase = gmail == nil ? .needSignIn : .ready
+            if let gmail { Task { email = (try? await gmail.me()) ?? email } }
         } else {
             phase = .needClient
         }
@@ -155,21 +176,22 @@ final class Carrier: ObservableObject {
         Task {
             defer { fetching = false }
             do {
-                let mail: [Mail]
+                let fresh: [Letter]
                 if let gmail {
                     let round = try await gmail.unread(after: after, before: now, skip: skip)
-                    mail = round.mail
+                    fresh = round.letters
                     saved.seen = Array(round.listed)
                     email = await gmail.email
                 } else if demo {
-                    mail = Self.demoMail(now)
+                    fresh = Self.demoLetters(now)
                 } else {
                     return
                 }
                 saved.last = Int64(now.timeIntervalSince1970)
                 save()
                 error = nil
-                land(mail, at: now)
+                fresh.forEach { letters[$0.id] = $0 }
+                land(fresh.map(Mail.init), at: now)
             } catch Fail.auth {
                 signOut()
             } catch {
@@ -180,7 +202,6 @@ final class Carrier: ObservableObject {
 
     private func land(_ mail: [Mail], at: Date) {
         if rows.isEmpty {
-            done = 0
             sel = 0
         }
         let fresh = mail.filter { m in !rows.contains { $0.id == m.id } }
@@ -192,11 +213,20 @@ final class Carrier: ObservableObject {
         } else if rows.isEmpty {
             delivered = at
         }
+        // POST_DEMO=read, html, reply and compose open those screens, for screenshots.
+        switch ProcessInfo.processInfo.environment["POST_DEMO"] {
+        case "read": read()
+        case "html": sel = 1; read()
+        case "reply": read(); startReply(); reply?.body = "Hi Lena,\n\n**Thursday 19 March** works. Two things:\n\n- Can we start at 9:30? I land at 7:40.\n- Please send the participant list to Marc and me."
+        case "compose": composing = true
+        default: break
+        }
     }
 
     func act(_ i: Int, _ act: Act) {
         guard rows.indices.contains(i) else { return }
         let m = rows.remove(at: i)
+        letters[m.id] = nil
         switch act {
         case .open:
             var url = URLComponents(string: "https://mail.google.com/mail/")!
@@ -212,18 +242,121 @@ final class Carrier: ObservableObject {
         case .keep:
             break
         }
-        done += 1
         sel = min(sel, max(rows.count - 1, 0))
+        if mode == .read { fill() }
     }
 
     func keepAll() {
-        done += rows.count
         rows = []
+        letters = [:]
+        reply = nil
         sel = 0
     }
 
     func move(_ step: Int) {
         sel = min(max(sel + step, 0), max(rows.count - 1, 0))
+        if mode == .read { fill() }
+    }
+
+    // MARK: Reading
+
+    func read() {
+        guard current != nil else { return }
+        mode = .read
+        fill()
+    }
+
+    /// Mail restored from state.json after a restart has no body yet. Read it now.
+    private func fill() {
+        guard let m = current, letters[m.id] == nil, !loading.contains(m.id), let gmail else { return }
+        loading.insert(m.id)
+        Task {
+            defer { loading.remove(m.id) }
+            do { letters[m.id] = try await gmail.letter(m.id) } catch Fail.auth { signOut() } catch { self.error = Self.describe(error) }
+        }
+    }
+
+    // MARK: Writing
+
+    func startReply() {
+        guard let m = current, let l = letters[m.id] else { return }
+        guard !email.isEmpty else { return flash("Still connecting to Gmail") }
+        let file = (try? String(contentsOf: Paths.notMe, encoding: .utf8)) ?? ""
+        let r = replyAll(l, notMe: notMe(account: email, file: file))
+        guard !r.to.isEmpty else { return flash("No one to reply to") }
+        let d = Draft()
+        d.to = r.to.map(\.display).joined(separator: ", ")
+        d.cc = r.cc.map(\.display).joined(separator: ", ")
+        d.subject = l.subject.lowercased().hasPrefix("re:") ? l.subject : "Re: \(l.subject)"
+        d.parent = .init(id: l.id, thread: l.thread, messageID: l.messageID, references: l.references)
+        reply = d
+        mode = .reply
+    }
+
+    func newMail() {
+        guard phase == .ready else { return }
+        book.load(ask: true)
+        composing = true
+    }
+
+    /// Esc on a draft: the first press on one with text arms, the second discards.
+    func discard(_ d: Draft) {
+        guard d.mayDiscard() else { return }
+        if d === reply {
+            reply = nil
+            mode = rows.isEmpty ? .list : .read
+        } else {
+            composing = false
+            d.clear()
+        }
+    }
+
+    /// Optimistic: the draft goes away at once and comes back in the New mail window only if Gmail refuses it.
+    func send(_ d: Draft) {
+        let to = addresses(d.to)
+        let cc = addresses(d.cc)
+        guard !to.isEmpty else { d.error = "Add someone to send to"; return }
+        guard (to + cc).allSatisfy({ !$0.email.isEmpty }) else { d.error = "Check the addresses"; return }
+        let raw = Outgoing.mime(to: to, cc: cc, subject: d.subject, body: d.body,
+                                inReplyTo: d.parent?.messageID ?? "", references: d.parent?.references ?? "")
+        let copy = d.copy()
+
+        if d === reply {
+            reply = nil
+            mode = .read
+            if let i = rows.firstIndex(where: { $0.id == d.parent?.id }) { act(i, .keep) }
+        } else {
+            composing = false
+            d.clear()
+        }
+
+        let gmail = gmail
+        let demo = demo
+        Task {
+            do {
+                if demo {
+                    print(raw)
+                } else if let gmail {
+                    try await gmail.send(raw, thread: copy.parent?.thread)
+                    if let id = copy.parent?.id { try? await gmail.markRead(id) }
+                } else {
+                    throw Fail.other("Not signed in")
+                }
+            } catch {
+                // shortcut: overwrites a New mail draft typed in the second the send took; keep both if that ever bites.
+                compose.take(copy)
+                compose.error = "Not sent. \(Self.describe(error))"
+                composing = true
+            }
+        }
+    }
+
+    private func flash(_ s: String) {
+        notice = s
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if notice == s { notice = nil }
+        }
     }
 
     private func signOut() {
@@ -255,18 +388,36 @@ final class Carrier: ObservableObject {
     }
 
     /// `POST_DEMO=empty` delivers nothing, to show the button.
-    private static func demoMail(_ now: Date) -> [Mail] {
+    private static func demoLetters(_ now: Date) -> [Letter] {
         if ProcessInfo.processInfo.environment["POST_DEMO"] == "empty" { return [] }
-        return [
-            ("Lena Hoffmann", "Re: ESADE masterclass dates for March"),
-            ("Substack", "Your weekly stats for radical Briefing"),
-            ("United Airlines", "Your trip to SFO is coming up"),
-            ("Marc Schröder", "Quick question about the OUTLEARN foreword"),
-            ("Google Calendar", "Updated invitation: Board prep @ Tue 10am"),
-            ("Patagonia", "The Black Friday sale ends tonight"),
-            ("Berkeley Haas", "Speaker logistics and parking"),
-        ].enumerated().map { i, m in
-            Mail(id: "demo-\(Int(now.timeIntervalSince1970))-\(i)", thread: "demo-\(i)", from: m.0, subject: m.1, at: now.addingTimeInterval(Double(-240 * i)))
+        let mail = [
+            ("Lena Hoffmann <lena.hoffmann@esade.edu>", "Re: ESADE masterclass dates for March"),
+            ("Substack <no-reply@substack.com>", "Your weekly stats for radical Briefing"),
+            ("United Airlines <united@news.united.com>", "Your trip to SFO is coming up"),
+            ("Marc Schröder <marc@example.com>", "Quick question about the OUTLEARN foreword"),
+            ("Google Calendar <calendar-notification@google.com>", "Updated invitation: Board prep @ Tue 10am"),
+            ("Patagonia <info@patagonia.com>", "The Black Friday sale ends tonight"),
+            ("Berkeley Haas <events@haas.berkeley.edu>", "Speaker logistics and parking"),
+        ]
+        return mail.enumerated().map { i, m in
+            var l = Letter()
+            l.id = "demo-\(Int(now.timeIntervalSince1970))-\(i)"
+            l.thread = "demo-\(i)"
+            l.from = m.0
+            l.subject = m.1
+            l.to = "Me <me@example.org>, Marc Schröder <marc@example.com>"
+            l.at = now.addingTimeInterval(Double(-240 * i))
+            l.messageID = "<demo-\(i)@example.com>"
+            if i == 0 {
+                l.cc = "Ana Ruiz <ana.ruiz@esade.edu>"
+                l.text = "Hi Pascal,\n\nThanks for the quick turnaround. ESADE confirmed two slots for the masterclass: Tuesday 17 March or Thursday 19 March, both 9:00 to 13:00 in the Pedralbes auditorium.\n\nMarc needs the final date by Friday so he can book the room and send the reading list to the 42 participants. The details are at https://www.esade.edu/en.\n\nWhich day works for you?\n\nLena"
+                l.attachments = ["agenda-march.pdf", "campus-map.png"]
+            } else if i == 1 {
+                l.html = "<div style=\"font-family:Georgia,serif;max-width:560px;margin:auto\"><h2>Your week on radical Briefing</h2><p>You gained <b>214</b> subscribers this week.</p><p><a href=\"https://substack.com\">See your dashboard</a></p><img src=\"https://example.com/pixel.gif\" width=1 height=1></div>"
+            } else {
+                l.text = "A short note for the demo."
+            }
+            return l
         }
     }
 }

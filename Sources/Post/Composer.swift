@@ -1,0 +1,237 @@
+import SwiftUI
+
+// Reply all in the main window and New mail in its own window share one composer.
+// The body is markdown as typed. The sign-off shows under it, read-only.
+
+@MainActor
+final class Draft: ObservableObject {
+    /// The message a reply answers, for Gmail's thread and the threading headers.
+    struct Parent: Equatable {
+        let id: String
+        let thread: String
+        let messageID: String
+        let references: String
+    }
+
+    @Published var to = ""
+    @Published var cc = ""
+    @Published var subject = ""
+    @Published var body = "" {
+        didSet {
+            armed = nil
+            if error != nil { error = nil }
+        }
+    }
+    @Published var selection: TextSelection?
+    @Published var error: String?
+    var parent: Parent?
+    private var armed: Date?
+
+    /// True when the draft can go: no text, or a second esc within three seconds.
+    func mayDiscard() -> Bool {
+        if body.allSatisfy(\.isWhitespace) { return true }
+        if let a = armed, Date().timeIntervalSince(a) < 3 { return true }
+        armed = Date()
+        error = "Press esc again to discard"
+        return false
+    }
+
+    func clear() {
+        to = ""
+        cc = ""
+        subject = ""
+        body = ""
+        selection = nil
+        error = nil
+        parent = nil
+    }
+
+    func copy() -> Draft {
+        let d = Draft()
+        d.take(self)
+        return d
+    }
+
+    func take(_ o: Draft) {
+        to = o.to
+        cc = o.cc
+        subject = o.subject
+        body = o.body
+        parent = o.parent
+    }
+
+    /// ⌘B, ⌘I or ⌘K around the selection, or at the caret.
+    func format(_ m: Mark) {
+        let all = body.startIndex..<body.endIndex
+        var r = body.endIndex..<body.endIndex
+        if case .selection(let s)? = selection?.indices { r = s.clamped(to: all) }
+        let out = m.apply(body, body.distance(from: body.startIndex, to: r.lowerBound), body.distance(from: body.startIndex, to: r.upperBound))
+        body = out.text
+        selection = TextSelection(range: body.index(body.startIndex, offsetBy: out.lo)..<body.index(body.startIndex, offsetBy: out.hi))
+    }
+}
+
+struct Composer: View {
+    enum Field: Hashable { case to, cc, subject, body }
+
+    @ObservedObject var c: Carrier
+    @ObservedObject var d: Draft
+    let isReply: Bool
+    @FocusState private var focus: Field?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                if isReply {
+                    Text(d.subject).font(Theme.sans(13)).foregroundStyle(Theme.pencil).lineLimit(1).padding(.bottom, 10)
+                    Theme.rule.frame(height: 1)
+                }
+                RecipientField(label: "To", text: $d.to, people: c.book.people, focus: $focus, me: .to).zIndex(3)
+                Theme.rule.frame(height: 1)
+                if isReply || !d.cc.isEmpty {
+                    RecipientField(label: "Cc", text: $d.cc, people: c.book.people, focus: $focus, me: .cc).zIndex(2)
+                    Theme.rule.frame(height: 1)
+                }
+                if !isReply {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text("Subject").font(Theme.sans(13)).foregroundStyle(Theme.pencil).frame(width: 60, alignment: .leading)
+                        TextField("", text: $d.subject).textFieldStyle(.plain).font(Theme.sans(14)).foregroundStyle(Theme.ink)
+                            .focused($focus, equals: .subject)
+                    }
+                    .frame(height: 40)
+                    Theme.rule.frame(height: 1)
+                }
+            }
+            .padding(.horizontal, 28)
+            .zIndex(1)
+
+            // The editor grows with its text, so the sign-off sits one empty line under the last line typed.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    TextEditor(text: $d.body, selection: $d.selection)
+                        .font(Theme.sans(15))
+                        .lineSpacing(5)
+                        .foregroundStyle(Theme.ink)
+                        .scrollDisabled(true)
+                        .scrollContentBackground(.hidden)
+                        .focused($focus, equals: .body)
+                        .frame(minHeight: 24)
+                        .padding(.leading, -5)
+                    Text(Outgoing.signOff.joined(separator: "\n"))
+                        .font(Theme.sans(15))
+                        .lineSpacing(5)
+                        .foregroundStyle(Theme.pencil)
+                        .padding(.top, 20)
+                        .accessibilityLabel("Sign-off, added to every mail")
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 18) {
+                Hint(key: "esc", label: isReply ? "Discard" : "Close") { c.discard(d) }
+                if let e = d.error {
+                    Text(e).font(Theme.sans(13)).foregroundStyle(Theme.alarm).lineLimit(1).truncationMode(.tail)
+                } else {
+                    Text("⌘B bold   ⌘I italic   ⌘K link   - list").font(Theme.sans(12)).foregroundStyle(Theme.pencil).lineLimit(1)
+                }
+                Spacer(minLength: 12)
+                SendKey { c.send(d) }
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 52)
+            .overlay(alignment: .top) { Theme.rule.frame(height: 1) }
+        }
+        .onAppear { focus = isReply || !d.to.isEmpty ? .body : .to }
+        .onChange(of: c.composing) { _, on in
+            if on && !isReply { focus = d.to.isEmpty ? .to : .body }
+        }
+    }
+}
+
+/// A To or Cc line. Typing a name lists matches from Contacts; ↑ ↓ pick, ↵ or tab take one.
+/// Away from the keyboard it shows names only. The addresses are there again on a click.
+private struct RecipientField: View {
+    let label: String
+    @Binding var text: String
+    let people: [Person]
+    var focus: FocusState<Composer.Field?>.Binding
+    let me: Composer.Field
+    @State private var pick = 0
+
+    /// What is being typed after the last comma.
+    private var fragment: String {
+        let f = text.split(separator: ",", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        return f.contains("@") ? "" : f
+    }
+
+    var body: some View {
+        let editing = focus.wrappedValue == me
+        let hits = editing ? suggest(people, fragment) : []
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(label).font(Theme.sans(13)).foregroundStyle(Theme.pencil).frame(width: 60, alignment: .leading)
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(Theme.sans(14))
+                .foregroundStyle(Theme.ink)
+                .opacity(editing ? 1 : 0)
+                .overlay(alignment: .leading) {
+                    if !editing {
+                        Text(addresses(text).map { $0.name.isEmpty ? $0.email : $0.name }.joined(separator: ", "))
+                            .font(Theme.sans(14)).foregroundStyle(Theme.ink).lineLimit(1).allowsHitTesting(false)
+                    }
+                }
+                .focused(focus, equals: me)
+                .onKeyPress(.downArrow) { step(1, hits) }
+                .onKeyPress(.upArrow) { step(-1, hits) }
+                .onKeyPress(.return) { take(hits) }
+                .onKeyPress(.tab) { take(hits) }
+                .onChange(of: text) { pick = 0 }
+        }
+        .frame(height: 40)
+        .overlay(alignment: .topLeading) {
+            if !hits.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(hits.enumerated()), id: \.offset) { i, p in
+                        HStack(spacing: 12) {
+                            Text(p.name.isEmpty ? p.email : p.name).foregroundStyle(Theme.ink)
+                            Spacer(minLength: 8)
+                            if !p.name.isEmpty { Text(p.email).foregroundStyle(Theme.pencil) }
+                        }
+                        .font(Theme.sans(13))
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(i == pick ? Theme.sel : .clear))
+                        .contentShape(Rectangle())
+                        .onTapGesture { accept(p) }
+                    }
+                }
+                .padding(4)
+                .frame(width: 330)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Theme.paper))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.rule))
+                .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
+                .offset(x: 52, y: 36)
+            }
+        }
+    }
+
+    private func step(_ by: Int, _ hits: [Person]) -> KeyPress.Result {
+        guard !hits.isEmpty else { return .ignored }
+        pick = min(max(pick + by, 0), hits.count - 1)
+        return .handled
+    }
+
+    private func take(_ hits: [Person]) -> KeyPress.Result {
+        guard hits.indices.contains(pick) else { return .ignored }
+        accept(hits[pick])
+        return .handled
+    }
+
+    private func accept(_ p: Person) {
+        let head = text.lastIndex(of: ",").map { String(text[...$0]) + " " } ?? ""
+        text = head + p.display + ", "
+    }
+}

@@ -2,7 +2,7 @@
 
 ![Post halfway through a round of mail](assets/screenshot.png)
 
-Post is a small macOS app that delivers your Gmail on a schedule. Once an hour (or every 90 or 120 minutes) it fetches the unread mail in your inbox and shows each message's sender and subject. You trash it, open it in Gmail, or keep it unread for later. Between rounds Post is a small yellow posthorn button in a corner of your screen, and nothing else.
+Post is a small macOS app that delivers your Gmail on a schedule. Once an hour (or every 90 or 120 minutes) it fetches the unread mail in your inbox and shows each message's sender and subject. You read it right in Post, reply to all, trash it, open it in Gmail, or keep it unread for later. A pen beside the posthorn writes new mail at any time. Between rounds Post is a small yellow posthorn button in a corner of your screen, and nothing else.
 
 <img src="assets/button.png" width="86" alt="The floating posthorn button between rounds">
 
@@ -47,7 +47,7 @@ Post reads and trashes mail through the Gmail API, which needs an OAuth client i
 5. Save the file as `~/.config/post/client.json`.
 6. Open Post and click **Sign in**. Google's consent screen opens in your browser.
 
-Post asks for one scope, `gmail.modify`, which covers reading headers and moving mail to Trash. It never deletes mail permanently.
+Post asks for one scope, `gmail.modify`, which covers reading mail, sending, marking a replied message read, and moving mail to Trash. It never deletes mail permanently.
 
 ## Use
 
@@ -55,24 +55,42 @@ A round lists unread mail that reached your inbox since the last round, newest f
 
 | Input | Action |
 |---|---|
-| Click a row, or ↵ | Open the thread in Gmail |
-| TRASH, D or ⌫ | Move to Trash (Gmail keeps it 30 days) |
-| KEEP or Space | Leave it unread in the inbox for later |
-| ↑ / ↓, J / K | Move the selection |
-| FETCH NOW, ⌘R | Fetch a round early |
-| 60 / 90 / 120 | Minutes between rounds |
+| ↵, or click a row | Read the message in Post |
+| esc | Back to the list |
+| R (reading) | Reply all |
+| G | Open the thread in Gmail |
+| D or ⌫ | Move to Trash (Gmail keeps it 30 days) |
+| Space | Leave it unread in the inbox for later |
+| ↑ / ↓, J / K | Move to the next or previous message |
+| ⌘R | Fetch a round early |
+| ⌘N, or the pen beside the posthorn | New mail |
+| Post › Deliver Every | Minutes between rounds: 60, 90 or 120 |
 | Close the window | Keep what is left and go back to the button |
 
+Writing:
+
+| Input | Action |
+|---|---|
+| ⌘↵ | Send |
+| ⌘B, ⌘I, ⌘K | Bold, italic, link around the selection |
+| `- ` at the start of a line | A bullet list |
+| esc | Close; with text typed, press it twice to discard |
+| ↑ / ↓ then ↵ or tab in To or Cc | Pick an address from Contacts |
+
 - Rounds land on a fixed grid from midnight. Every 60 means on the hour, and every 120 means even hours.
-- An amber meter beside the title fills as you work through the round.
-- FETCH NOW works, but Post counts it. The title bar shows EARLY and the count for the rest of the day.
-- Between rounds the button's ring fills as the next round nears. Click it to open the window, and drag it wherever you like. The window and the button each remember where you put them.
+- Each round reads the mail in full, so opening a message is instant. Bodies stay in memory and are never saved.
+- Plain-text mail shows in IBM Plex Sans if it's installed. HTML mail shows with scripts off and remote images blocked, so tracking pixels never load. Links open in your browser.
+- Reply all writes to the sender (or Reply-To), To and Cc, minus you. List other addresses of yours, one per line, in `~/.config/post/not-me.txt`.
+- Every mail ends with one empty line, then the sign-off. The sent HTML sets no font, size or color, so it reads in the recipient's own defaults.
+- Sending is instant on screen. If Gmail refuses a message, it comes back in a New mail window with the error. A sent reply marks the original read and leaves it in the inbox.
+- Fetch now works, but Post counts it. The title bar shows Early and the count for the rest of the day.
+- Between rounds the button's ring fills as the next round nears. Click it to open the window, and drag it wherever you like. Each launch puts the window in the middle of the screen and the button below the Apple menu.
 - When a round brings mail, the window opens without taking keyboard focus, so typing in another app can't trash anything.
 - A round looks 10 minutes past the previous one, because Gmail's search can lag a few seconds behind delivery. Mail the previous round already listed is skipped.
 
 ## Privacy
 
-Post talks only to Google. There is no server and no analytics. Your refresh token lives in the macOS Keychain. Post's state, including the round on screen, lives in `~/.config/post/state.json`.
+Post talks only to Google. There is no server and no analytics. Your refresh token lives in the macOS Keychain. Post's state, including the senders and subjects on screen, lives in `~/.config/post/state.json`. Message bodies and your contacts stay in memory.
 
 ## Build from source
 
@@ -85,26 +103,32 @@ cd post
 ./install.sh                # also copies it to /Applications/Werkzeuge
 ```
 
-`APPS_DIR=/Applications ./install.sh` installs somewhere else. `swift test` runs the schedule, header-parsing, window-swap and state-file tests.
+`APPS_DIR=/Applications ./install.sh` installs somewhere else. `swift test` runs the schedule, parsing, reply-all, MIME, window-swap and state-file tests.
 
-`POST_DEMO=1 swift run` runs on canned mail with no network and no saved state. `POST_DEMO=empty` shows the button. `POST_APPEARANCE=light` or `dark` pins the theme.
+`POST_DEMO=1 swift run` runs on canned mail with no network and no saved state. `POST_DEMO=empty` shows the button. `POST_DEMO=read`, `html`, `reply` and `compose` open those screens. Demo sends print the message instead of sending it. `POST_APPEARANCE=light` or `dark` pins the theme.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `Sources/Post/main.swift` | App delegate, window, button panel, menu, keys |
-| `Sources/Post/Carrier.swift` | Schedule timer, rounds, state file |
+| `Sources/Post/Carrier.swift` | Schedule timer, rounds, state file, reading, sending |
+| `Sources/Post/Letter.swift` | Full messages, address parsing, reply all |
+| `Sources/Post/Outgoing.swift` | Markdown to HTML, sign-off, MIME |
+| `Sources/Post/Composer.swift` | Drafts, the composer and the To field |
+| `Sources/Post/Book.swift` | Contacts for suggestions |
 | `Sources/Post/Gmail.swift` | OAuth (loopback and PKCE), Keychain, Gmail API |
 | `Sources/Post/Schedule.swift` | Delivery slots on the wall clock |
-| `Sources/Post/Views.swift` | The window and the floating button |
-| `Sources/Post/Theme.swift` | Colors, type and word controls |
+| `Sources/Post/Views.swift` | List, reader, footer and the floating button |
+| `Sources/Post/Theme.swift` | Colors, type and keys |
 | `assets/icon.swift` | Renders `assets/icon.png` from `assets/posthorn.svg` |
 | `install.sh` | Builds, signs and installs the .app, or zips it for a release |
 
 ## Credits
 
 The posthorn is the logo of the former Deutsche Bundespost, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Posthorn_Logo_Dt_Bundespost.svg). As an official work of a German public body it is in the public domain under § 5 of the German copyright act. Its yellow is RAL 1032, the Bundespost color. Post is not affiliated with Deutsche Post or any postal service.
+
+Post's typeface is [IBM Plex Sans](https://github.com/IBM/plex), © IBM Corp., bundled under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
 
 ## License
 

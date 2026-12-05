@@ -5,7 +5,8 @@ import Network
 import Security
 
 // Gmail over REST. OAuth for a desktop client with a loopback redirect and
-// PKCE, then four calls: list unread inbox mail, read its headers, check it is still waiting, trash it.
+// PKCE, then: list unread inbox mail, read it in full, check it is still waiting,
+// trash it, send, and mark a replied message read.
 
 struct Mail: Identifiable, Equatable, Sendable, Codable {
     let id: String
@@ -25,6 +26,8 @@ enum Paths {
     static let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/post")
     static let client = dir.appendingPathComponent("client.json")
     static let state = dir.appendingPathComponent("state.json")
+    /// Addresses reply all leaves out, one per line. Pascal edits it by hand.
+    static let notMe = dir.appendingPathComponent("not-me.txt")
 }
 
 /// The OAuth client Google Cloud hands out as a JSON download.
@@ -135,14 +138,20 @@ actor Gmail {
         return Gmail(client: client, refresh: refresh)
     }
 
-    /// Unread inbox mail that arrived in [after, before), newest first, minus the ids in `skip`.
-    /// Also returns every id the search listed, so the next round can skip them.
-    func unread(after: Date, before: Date, skip: Set<String>) async throws -> (mail: [Mail], listed: Set<String>) {
+    /// The account's address, asked once.
+    func me() async throws -> String {
         if email.isEmpty {
             struct Profile: Decodable { let emailAddress: String }
             let p: Profile = try await get("/profile", [])
             email = p.emailAddress
         }
+        return email
+    }
+
+    /// Unread inbox mail that arrived in [after, before), in full, newest first, minus the ids in `skip`.
+    /// Also returns every id the search listed, so the next round can skip them.
+    func unread(after: Date, before: Date, skip: Set<String>) async throws -> (letters: [Letter], listed: Set<String>) {
+        _ = try await me()
         struct Ref: Decodable { let id: String }
         struct List: Decodable { let messages: [Ref]? }
         // shortcut: one page of 100, enough for an hour of mail; page through if a round ever tops it.
@@ -151,43 +160,40 @@ actor Gmail {
 
         let listed = Set((list.messages ?? []).map(\.id))
 
-        // Read headers eight at a time. Gmail allows about 50 reads a second per user.
+        // Read eight at a time. Gmail allows about 50 reads a second per user. Reading in full here
+        // means opening a message later never waits on the network.
         _ = try await token()
         var refs = (list.messages ?? []).filter { !skip.contains($0.id) }.makeIterator()
-        let mail = try await withThrowingTaskGroup(of: Mail.self) { group in
+        let letters = try await withThrowingTaskGroup(of: Letter.self) { group in
             for _ in 0..<8 {
                 guard let ref = refs.next() else { break }
-                group.addTask { try await self.message(ref.id) }
+                group.addTask { try await self.letter(ref.id) }
             }
-            var out: [Mail] = []
-            while let m = try await group.next() {
-                out.append(m)
-                if let ref = refs.next() { group.addTask { try await self.message(ref.id) } }
+            var out: [Letter] = []
+            while let l = try await group.next() {
+                out.append(l)
+                if let ref = refs.next() { group.addTask { try await self.letter(ref.id) } }
             }
             return out
         }
-        return (mail.sorted { $0.at > $1.at }, listed)
+        return (letters.sorted { $0.at > $1.at }, listed)
     }
 
-    private func message(_ id: String) async throws -> Mail {
-        struct Header: Decodable { let name: String; let value: String }
-        struct Payload: Decodable { let headers: [Header]? }
-        struct Message: Decodable { let id: String; let threadId: String?; let internalDate: String?; let payload: Payload? }
-        let m: Message = try await get("/messages/\(id)", [
-            .init(name: "format", value: "metadata"),
-            .init(name: "metadataHeaders", value: "From"),
-            .init(name: "metadataHeaders", value: "Subject"),
-        ])
-        let header = { (name: String) in
-            m.payload?.headers?.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value ?? ""
-        }
-        return Mail(
-            id: m.id,
-            thread: m.threadId ?? m.id,
-            from: senderName(header("From")),
-            subject: header("Subject"),
-            at: Date(timeIntervalSince1970: (Double(m.internalDate ?? "") ?? 0) / 1000)
-        )
+    func letter(_ id: String) async throws -> Letter {
+        let m: GmailMessage = try await get("/messages/\(id)", [.init(name: "format", value: "full")])
+        return Letter(m)
+    }
+
+    /// Send a raw RFC 5322 message. A reply names its thread so Gmail files it there.
+    func send(_ raw: String, thread: String?) async throws {
+        struct Send: Encodable { let raw: String; let threadId: String? }
+        try await postJSON("/messages/send", Send(raw: base64url(Data(raw.utf8)), threadId: thread))
+    }
+
+    /// Clear UNREAD and leave the message in the inbox.
+    func markRead(_ id: String) async throws {
+        struct Modify: Encodable { let removeLabelIds: [String] }
+        try await postJSON("/messages/\(id)/modify", Modify(removeLabelIds: ["UNREAD"]))
     }
 
     /// The ids from `ids` that are still unread in the inbox. Mail read, archived or deleted elsewhere drops out.
@@ -245,6 +251,20 @@ actor Gmail {
         }
         access = (a.access_token, Date().addingTimeInterval((a.expires_in ?? 3600) - 60))
         return a.access_token
+    }
+
+    private func postJSON<T: Encodable>(_ path: String, _ body: T) async throws {
+        var req = URLRequest(url: URL(string: Self.api + path)!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(body)
+        do {
+            _ = try await Self.send(req)
+        } catch Status.code(401, let b) {
+            access = nil
+            throw Status.code(401, b)
+        }
     }
 
     private func get<T: Decodable>(_ path: String, _ query: [URLQueryItem]) async throws -> T {
