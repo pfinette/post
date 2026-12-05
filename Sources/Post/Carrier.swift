@@ -65,6 +65,8 @@ final class Carrier: ObservableObject {
 
     let demo = ProcessInfo.processInfo.environment["POST_DEMO"] != nil
     let book: Book
+    /// Everyone Pascal has mailed, for To and Cc suggestions next to Contacts.
+    let recipients: Recipients
     private(set) var email = ""
     private var gmail: Gmail?
     private var fetching = false
@@ -80,6 +82,7 @@ final class Carrier: ObservableObject {
         let file = demo ? nil : (try? Data(contentsOf: Paths.state)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         saved = file ?? Saved(last: Int64(Date().timeIntervalSince1970) - 3600, every: 60, early_day: "", early: 0)
         book = Book(demo: demo)
+        recipients = demo ? .demo() : Recipients(file: Paths.recipients)
         rows = saved.rows ?? []
         if !rows.isEmpty { delivered = Date(timeIntervalSince1970: TimeInterval(saved.last)) }
         connect()
@@ -124,7 +127,12 @@ final class Carrier: ObservableObject {
         } else if let client = OAuthClient.load() {
             gmail = Gmail.stored(client)
             phase = gmail == nil ? .needSignIn : .ready
-            if let gmail { Task { email = (try? await gmail.me()) ?? email } }
+            if let gmail {
+                Task {
+                    email = (try? await gmail.me()) ?? email
+                    syncRecipients()
+                }
+            }
         } else {
             phase = .needClient
         }
@@ -139,6 +147,7 @@ final class Carrier: ObservableObject {
                 phase = .ready
                 error = nil
                 tick()
+                syncRecipients()
             } catch {
                 phase = .needSignIn
                 self.error = Self.describe(error)
@@ -189,6 +198,7 @@ final class Carrier: ObservableObject {
                 saved.last = Int64(now.timeIntervalSince1970)
                 save()
                 error = nil
+                syncRecipients()
                 fresh.forEach { letters[$0.id] = $0 }
                 land(fresh.map(Mail.init), at: now)
             } catch Fail.auth {
@@ -280,8 +290,7 @@ final class Carrier: ObservableObject {
     func startReply() {
         guard let m = current, let l = letters[m.id] else { return }
         guard !email.isEmpty else { return flash("Still connecting to Gmail") }
-        let file = (try? String(contentsOf: Paths.notMe, encoding: .utf8)) ?? ""
-        let r = replyAll(l, notMe: notMe(account: email, file: file))
+        let r = replyAll(l, notMe: notMine())
         guard !r.to.isEmpty else { return flash("No one to reply to") }
         let d = Draft()
         d.to = r.to.map(\.display).joined(separator: ", ")
@@ -296,8 +305,29 @@ final class Carrier: ObservableObject {
     func newMail() {
         guard phase == .ready else { return }
         book.load(ask: true)
+        _ = notMine()
+        syncRecipients()
         if !composing { compose.signOff = Self.signOff() }
         composing = true
+    }
+
+    /// Contacts and everyone Pascal has mailed, best first, without his own addresses.
+    var people: [Person] { recipients.people(book) }
+
+    /// The account and not-me.txt, read when a draft opens.
+    private func notMine() -> Set<String> {
+        let file = demo ? "" : (try? String(contentsOf: Paths.notMe, encoding: .utf8)) ?? ""
+        let skip = notMe(account: email, file: file)
+        recipients.skip = skip
+        return skip
+    }
+
+    /// Updates the recipient index in the background. The first run scans all of Sent, which takes about an hour.
+    private func syncRecipients() {
+        guard let gmail else { return }
+        Task {
+            do { try await recipients.sync(gmail) } catch Fail.auth { signOut() } catch {}
+        }
     }
 
     private static func signOff() -> [String] {
@@ -372,7 +402,7 @@ final class Carrier: ObservableObject {
 
     private func save() {
         guard !demo, let data = try? JSONEncoder().encode(saved) else { return }
-        try? FileManager.default.createDirectory(at: Paths.dir, withIntermediateDirectories: true)
+        Paths.ensure()
         try? data.write(to: Paths.state, options: .atomic)
     }
 
@@ -388,6 +418,7 @@ final class Carrier: ObservableObject {
         switch e {
         case Fail.other(let s): s
         case Gmail.Status.code(let c, let body): "HTTP \(c): \(body)"
+        case Gmail.Status.busy: "Gmail is busy. Try again in a minute."
         default: e.localizedDescription
         }
     }

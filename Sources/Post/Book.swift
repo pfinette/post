@@ -6,13 +6,24 @@ import Foundation
 struct Person: Sendable, Equatable {
     let name: String
     let email: String
+    /// The whole name, then each word of name and address, folded once so `suggest` stays fast.
+    let words: [String]
+
+    init(name: String, email: String) {
+        self.name = name
+        self.email = email
+        let fold = { (s: String) in s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        words = [fold(name)] + fold("\(name) \(email)").split(whereSeparator: { " .@_-".contains($0) }).map(String.init)
+    }
 
     var display: String { name.isEmpty ? email : "\(name) <\(email)>" }
 }
 
 @MainActor
 final class Book {
-    private(set) var people: [Person] = []
+    private(set) var people: [Person] = [] { didSet { version += 1 } }
+    /// Goes up on every change, so a cache of `people` knows when it is stale.
+    private(set) var version = 0
     private var watching = false
 
     init(demo: Bool) {
@@ -58,11 +69,7 @@ final class Book {
 
 /// Up to five people with a name or address word that starts with what was typed.
 func suggest(_ people: [Person], _ typed: String) -> [Person] {
-    let q = typed.trimmingCharacters(in: .whitespaces)
+    let q = typed.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     guard !q.isEmpty else { return [] }
-    let opts: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .anchored]
-    return Array(people.lazy.filter { p in
-        p.name.range(of: q, options: opts) != nil
-            || "\(p.name) \(p.email)".split(whereSeparator: { " .@_-".contains($0) }).contains { $0.range(of: q, options: opts) != nil }
-    }.prefix(5))
+    return Array(people.lazy.filter { $0.words.contains { $0.hasPrefix(q) } }.prefix(5))
 }

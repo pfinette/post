@@ -30,6 +30,14 @@ enum Paths {
     static let notMe = dir.appendingPathComponent("not-me.txt")
     /// The sign-off under every mail, as typed. Pascal edits it by hand.
     static let signature = dir.appendingPathComponent("signature.txt")
+    /// Everyone Pascal has mailed, from Sent. Post rebuilds it if it goes missing.
+    static let recipients = dir.appendingPathComponent("recipients.json")
+
+    /// Makes the folder if needed and keeps it owner-only, so no file in it is open to other users.
+    static func ensure(_ folder: URL = dir) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    }
 }
 
 /// The OAuth client Google Cloud hands out as a JSON download.
@@ -285,7 +293,11 @@ actor Gmail {
 
     // MARK: HTTP
 
-    enum Status: Error { case code(Int, String) }
+    enum Status: Error {
+        case code(Int, String)
+        /// Rate limited. Retry after this many seconds when Gmail says.
+        case busy(TimeInterval?)
+    }
 
     private static func post<T: Decodable>(_ url: URL, _ form: [String: String]) async throws -> T {
         var req = URLRequest(url: url)
@@ -297,9 +309,76 @@ actor Gmail {
 
     private static func send(_ req: URLRequest) async throws -> Data {
         let (data, resp) = try await session.data(for: req)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { throw Status.code(code, String(decoding: data.prefix(300), as: UTF8.self)) }
+        let http = resp as? HTTPURLResponse
+        let code = http?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            let body = String(decoding: data, as: UTF8.self)
+            // Gmail says 403 rateLimitExceeded or userRateLimitExceeded when a user reads too fast.
+            if code == 429 || (code == 403 && body.range(of: "ratelimitexceeded", options: .caseInsensitive) != nil) {
+                throw Status.busy(http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init))
+            }
+            throw Status.code(code, String(body.prefix(300)))
+        }
         return data
+    }
+}
+
+// MARK: Sent, for the recipient index
+
+extension Gmail: SentSource {
+    func historyNow() async throws -> String {
+        struct Profile: Decodable { let historyId: String }
+        let p: Profile = try await get("/profile", [])
+        return p.historyId
+    }
+
+    func sentPage(after: Date?, page: String?) async throws -> (ids: [String], next: String?) {
+        struct Ref: Decodable { let id: String }
+        struct List: Decodable { let messages: [Ref]?; let nextPageToken: String? }
+        var q = [URLQueryItem(name: "labelIds", value: "SENT"), .init(name: "maxResults", value: "500")]
+        if let after { q.append(.init(name: "q", value: "after:\(Int(after.timeIntervalSince1970))")) }
+        if let page { q.append(.init(name: "pageToken", value: page)) }
+        let l: List = try await get("/messages", q)
+        return ((l.messages ?? []).map(\.id), l.nextPageToken)
+    }
+
+    func sentMessage(_ id: String) async throws -> SentMessage? {
+        let q: [URLQueryItem] = [.init(name: "format", value: "metadata")]
+            + ["To", "Cc", "Bcc"].map { .init(name: "metadataHeaders", value: $0) }
+        do {
+            let m: GmailMessage = try await get("/messages/\(id)", q)
+            let at = Date(timeIntervalSince1970: (Double(m.internalDate ?? "") ?? 0) / 1000)
+            return SentMessage(at: at, headers: (m.payload?.headers ?? []).map(\.value))
+        } catch Status.code(404, _) {
+            return nil
+        }
+    }
+
+    func sentSince(_ history: String, page: String?) async throws -> (ids: [String], next: String?, history: String) {
+        struct Message: Decodable { let id: String; let labelIds: [String]? }
+        struct Added: Decodable { let message: Message; let labelIds: [String]? }
+        struct Record: Decodable { let messagesAdded: [Added]?; let labelsAdded: [Added]? }
+        struct Page: Decodable { let history: [Record]?; let nextPageToken: String?; let historyId: String }
+        var q: [URLQueryItem] = [
+            .init(name: "startHistoryId", value: history),
+            .init(name: "labelId", value: "SENT"),
+            .init(name: "historyTypes", value: "messageAdded"),
+            .init(name: "historyTypes", value: "labelAdded"),
+            .init(name: "maxResults", value: "500"),
+        ]
+        if let page { q.append(.init(name: "pageToken", value: page)) }
+        let p: Page
+        do {
+            p = try await get("/history", q)
+        } catch Status.code(404, _) {
+            throw SentError.historyExpired
+        }
+        // A new sent message, or one that became sent (a draft goes out).
+        let ids = (p.history ?? []).flatMap { r in
+            (r.messagesAdded ?? []).filter { $0.message.labelIds?.contains("SENT") ?? false }.map(\.message.id)
+                + (r.labelsAdded ?? []).filter { $0.labelIds?.contains("SENT") ?? false }.map(\.message.id)
+        }
+        return (ids, p.nextPageToken, p.historyId)
     }
 }
 

@@ -83,16 +83,17 @@ struct Composer: View {
     @FocusState private var focus: Field?
 
     var body: some View {
+        let people = c.people
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 if isReply {
                     Text(d.subject).font(Theme.sans(13)).foregroundStyle(Theme.pencil).lineLimit(1).padding(.bottom, 10)
                     Theme.rule.frame(height: 1)
                 }
-                RecipientField(label: "To", text: $d.to, people: c.book.people, focus: $focus, me: .to).zIndex(3)
+                RecipientField(label: "To", text: $d.to, people: people, focus: $focus, me: .to).zIndex(3)
                 Theme.rule.frame(height: 1)
                 if isReply || !d.cc.isEmpty {
-                    RecipientField(label: "Cc", text: $d.cc, people: c.book.people, focus: $focus, me: .cc).zIndex(2)
+                    RecipientField(label: "Cc", text: $d.cc, people: people, focus: $focus, me: .cc).zIndex(2)
                     Theme.rule.frame(height: 1)
                 }
                 if !isReply {
@@ -155,7 +156,7 @@ struct Composer: View {
     }
 }
 
-/// A To or Cc line. Typing a name lists matches from Contacts; ↑ ↓ pick, ↵ or tab take one.
+/// A To or Cc line. Typing a name lists matches from Contacts and Sent mail, best first; ↑ ↓ pick, ↵ or tab take one.
 /// Away from the keyboard it shows names only. The addresses are there again on a click.
 private struct RecipientField: View {
     let label: String

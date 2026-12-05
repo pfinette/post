@@ -21,7 +21,7 @@ The first versions still sent me to Gmail to read a message or answer it in two 
   <img src="assets/reply.png" width="49%" alt="Replying to all in Post">
 </p>
 
-**New mail.** Hover over the posthorn and a pen slides out. Click it, or press ⌘N, for a New mail window with To, Subject and body. Names come from macOS Contacts as you type.
+**New mail.** Hover over the posthorn and a pen slides out. Click it, or press ⌘N, for a New mail window with To, Subject and body. As you type, To suggests people from macOS Contacts and everyone you have ever mailed, the ones you mail most and most recently first.
 
 <img src="assets/button.png" width="78" alt="The posthorn tab with the pen tab above it">
 
@@ -68,7 +68,8 @@ Optional:
 
 - **Sign-off.** Put the lines you want under every mail in `~/.config/post/signature.txt`, exactly as they should appear. The composer shows them under your text. Without the file, Post adds nothing. Edits apply to the next mail you open.
 - **Other addresses of yours.** Reply all leaves out the account you signed in with. Put any other addresses of yours (a team alias, a newsletter sender) in `~/.config/post/not-me.txt`, one per line. Lines starting with `#` are comments.
-- **Contacts.** The first New mail asks for access to Contacts, for address suggestions. Post works without it; you type addresses in full.
+- **Contacts.** The first New mail asks for access to Contacts, for address suggestions. Post works without it.
+- **Everyone you have mailed.** Post reads the To, Cc and Bcc lines of your Sent mail, never the bodies, and suggests those addresses too. The first scan reads all of Sent once in the background, which takes about an hour for 30,000 messages. After that each round adds what you sent since. Your own addresses (the account and `not-me.txt`) are never suggested.
 
 ## Keys
 
@@ -112,7 +113,7 @@ Post › Deliver Every sets 60, 90 or 120 minutes between rounds. Closing the wi
 
 ## Privacy
 
-Post talks only to Google. There is no server and no analytics. Your refresh token lives in the macOS Keychain. Post's state, including the senders and subjects of the round on screen, lives in `~/.config/post/state.json`. Message bodies and your contacts stay in memory and never touch disk.
+Post talks only to Google. There is no server and no analytics. Your refresh token lives in the macOS Keychain. Post's state, including the senders and subjects of the round on screen, lives in `~/.config/post/state.json`. The addresses and names you have mailed, with a count and date for each, live in `~/.config/post/recipients.json`, readable only by you. Message bodies and your contacts stay in memory and never touch disk.
 
 ## Build from source
 
