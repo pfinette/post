@@ -23,7 +23,7 @@ The first versions still sent me to Gmail to read a message or answer it in two 
 
 **New mail.** Hover over the posthorn and a pen slides out. Click it, or press ⌘N, for a New mail window with To, Subject and body. Names come from macOS Contacts as you type.
 
-<img src="assets/button.png" width="122" alt="The posthorn button with the pen beside it">
+<img src="assets/button.png" width="78" alt="The posthorn tab with the pen tab above it">
 
 ## Install
 
@@ -106,7 +106,7 @@ Post › Deliver Every sets 60, 90 or 120 minutes between rounds. Closing the wi
 - With a sign-off, every mail ends with exactly one empty line, then the sign-off. The HTML Post sends sets no font, size or color, so it reads in the recipient's own defaults.
 - Sending is instant on screen. If Gmail refuses a message, it comes back in a New mail window with the error and your text.
 - Fetching early works, but Post counts it. The title bar shows Early and the count for the rest of the day.
-- Between rounds the button's ring fills as the next round nears. Drag the button wherever you like. Each launch puts it back below the Apple menu and centers the window.
+- Between rounds the button is a small tab on the right edge of your screen, just above the corner. A bar along its edge fills as the next round nears. Drag it up or down the edge, or onto another screen. Each launch puts it back above the corner and centers the window.
 - When a round brings mail, the window opens without taking keyboard focus, so typing in another app can't trash anything.
 - A round looks 10 minutes past the previous one, because Gmail's search can lag a few seconds behind delivery. Mail the previous round already listed is skipped.
 

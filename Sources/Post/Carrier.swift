@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import SwiftUI
 
 // The mail carrier: the schedule, the Gmail connection, the round on screen,
 // and the reader and drafts. A 30-second timer and the wake notification check
@@ -54,8 +53,8 @@ final class Carrier: ObservableObject {
     /// The New mail window's draft, shown while `composing`.
     let compose = Draft()
     @Published var composing = false
-    /// The pen disc beside the posthorn, on the side with room. Nil while it's tucked away.
-    @Published var pen: HorizontalEdge?
+    /// The pen tab above the posthorn tab, out while the pointer is on the button.
+    @Published var pen = false
     /// A short message in the top bar, gone after a few seconds.
     @Published private(set) var notice: String?
     @Published private(set) var delivered: Date?
@@ -393,7 +392,7 @@ final class Carrier: ObservableObject {
         }
     }
 
-    /// `POST_DEMO=empty` delivers nothing, to show the button. `pen` also slides out the pen disc.
+    /// `POST_DEMO=empty` delivers nothing, to show the button. `pen` also slides out the pen tab.
     private static func demoLetters(_ now: Date) -> [Letter] {
         if ["empty", "pen"].contains(ProcessInfo.processInfo.environment["POST_DEMO"]) { return [] }
         let mail = [

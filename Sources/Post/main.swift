@@ -131,24 +131,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         composer.makeKeyAndOrderFront(nil)
     }
 
-    /// The pen disc slides out on hover, on the side with room, and tucks away a moment after the mouse leaves.
+    /// The pen tab slides out above the button on hover and tucks away a moment after the mouse leaves.
     private func hover(_ inside: Bool) {
         hoverTurn += 1
+        let f = panel.frame
         if inside {
-            guard carrier.pen == nil, carrier.phase == .ready else { return }
-            let f = panel.frame
-            let room = (panel.screen ?? NSScreen.main)?.visibleFrame.maxX ?? .greatestFiniteMagnitude
-            let side: HorizontalEdge = f.maxX + 36 <= room ? .trailing : .leading
-            carrier.pen = side
-            panel.setFrame(NSRect(x: side == .trailing ? f.minX : f.minX - 36, y: f.minY, width: 76, height: 40), display: true)
+            guard !carrier.pen, carrier.phase == .ready else { return }
+            carrier.pen = true
+            panel.setFrame(NSRect(x: f.minX, y: f.minY, width: f.width, height: Keeper.button.height + Keeper.penRoom), display: true)
         } else {
             let turn = hoverTurn
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self, self.hoverTurn == turn, let side = self.carrier.pen else { return }
+                    guard let self, self.hoverTurn == turn, self.carrier.pen else { return }
                     let f = self.panel.frame
-                    self.carrier.pen = nil
-                    self.panel.setFrame(NSRect(x: side == .trailing ? f.minX : f.maxX - 40, y: f.minY, width: 40, height: 40), display: true)
+                    self.carrier.pen = false
+                    self.panel.setFrame(NSRect(x: f.minX, y: f.minY, width: f.width, height: Keeper.button.height), display: true)
                 }
             }
         }
@@ -267,12 +265,14 @@ final class HoverHost<Content: View>: NSHostingView<Content> {
 }
 
 /// Swaps the full window and the button. Within a run each returns to where it last sat.
-/// Every launch starts fresh: the window centered, the button below the Apple menu.
+/// Every launch starts fresh: the window centered, the button on the right edge just above the corner.
 @MainActor
 final class Keeper {
     static let big = NSSize(width: 560, height: 540)
     static let bigMin = NSSize(width: 440, height: 320)
-    static let button = NSSize(width: 40, height: 40)
+    static let button = NSSize(width: 32, height: 44)
+    /// What the pen tab adds above the button: its 30 pt and a 6 pt gap.
+    static let penRoom: CGFloat = 36
 
     private let window: NSWindow
     private let panel: NSPanel
@@ -287,7 +287,7 @@ final class Keeper {
     func place() {
         window.center()
         if let s = NSScreen.screens.first?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: s.minX + 12, y: s.maxY - Self.button.height - 12))
+            panel.setFrameOrigin(NSPoint(x: s.maxX - Self.button.width, y: s.minY + 18))
         }
     }
 

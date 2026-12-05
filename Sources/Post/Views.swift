@@ -65,41 +65,47 @@ struct FloatButton: View {
         return NSImage(contentsOf: Bundle.main.url(forResource: "posthorn", withExtension: "svg") ?? dev)
     }()
 
+    /// Flush with the screen's right edge, so only the left side is rounded.
+    static let tab = UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9)
+
     var body: some View {
-        HStack(spacing: 6) {
-            if c.pen == .leading { pen }
+        VStack(spacing: 6) {
+            if c.pen { pen }
             horn
-            if c.pen == .trailing { pen }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c.pen == .leading ? .trailing : .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
+    /// The posthorn, with the next round's progress climbing the tab's inner edge.
     private var horn: some View {
         TimelineView(.periodic(from: .now, by: 30)) { t in
             let every = Double(c.saved.every * 60)
-            let gone = min(max(1 - c.next.timeIntervalSince(t.date) / every, 0), 1)
+            let gone = c.error == nil ? min(max(1 - c.next.timeIntervalSince(t.date) / every, 0), 1) : 1
+            let bar = 28.0
             ZStack {
-                Circle().fill(Theme.postYellow)
-                Circle().inset(by: 3.5).stroke(Theme.postBlack.opacity(0.18), lineWidth: 3)
-                Circle().inset(by: 3.5)
-                    .trim(from: 0, to: c.error == nil ? gone : 1)
-                    .stroke(c.error == nil ? Theme.postBlack : Theme.postRed, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                Self.tab.fill(Theme.postYellow)
+                Capsule().fill(Theme.postBlack.opacity(0.18)).frame(width: 2.5, height: bar).position(x: 4.5, y: 22)
+                Capsule().fill(c.error == nil ? Theme.postBlack : Theme.postRed)
+                    .frame(width: 2.5, height: max(2.5, bar * gone))
+                    .position(x: 4.5, y: 22 + bar / 2 - max(2.5, bar * gone) / 2)
                 if let h = Self.horn {
-                    Image(nsImage: h).resizable().scaledToFit().frame(width: 22)
+                    Image(nsImage: h).resizable().scaledToFit().frame(width: 17).position(x: 19, y: 22)
                 }
             }
         }
         .frame(width: Keeper.button.width, height: Keeper.button.height)
-        .contentShape(Circle())
+        .contentShape(Self.tab)
         .gesture(
-            // Screen coordinates, because the panel moves under the gesture's own frame.
+            // Slides along the right edge of whichever screen the pointer is on, in screen coordinates
+            // because the panel moves under the gesture's own frame. The top keeps room for the pen tab.
             DragGesture(minimumDistance: 3)
                 .onChanged { _ in
                     let mouse = NSEvent.mouseLocation
                     let g = grab ?? (mouse, panel.frame.origin)
                     grab = g
-                    panel.setFrameOrigin(NSPoint(x: g.origin.x + mouse.x - g.mouse.x, y: g.origin.y + mouse.y - g.mouse.y))
+                    guard let s = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? panel.screen)?.visibleFrame else { return }
+                    let y = min(max(g.origin.y + mouse.y - g.mouse.y, s.minY), s.maxY - Keeper.button.height - Keeper.penRoom)
+                    panel.setFrameOrigin(NSPoint(x: s.maxX - panel.frame.width, y: y))
                 }
                 .onEnded { _ in grab = nil }
         )
@@ -115,9 +121,10 @@ struct FloatButton: View {
         Image(systemName: "pencil")
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Theme.postBlack)
-            .frame(width: 30, height: 30)
-            .background(Circle().fill(Theme.postYellow))
-            .contentShape(Circle())
+            .padding(.leading, 2)
+            .frame(width: Keeper.button.width, height: Keeper.penRoom - 6)
+            .background(Self.tab.fill(Theme.postYellow))
+            .contentShape(Self.tab)
             .onTapGesture { c.newMail() }
             .help("New mail")
             .accessibilityElement()
