@@ -25,6 +25,8 @@ final class Draft: ObservableObject {
     @Published var selection: TextSelection?
     @Published var error: String?
     var parent: Parent?
+    /// Read from signature.txt when the draft opens.
+    var signOff: [String] = []
     private var armed: Date?
 
     /// True when the draft can go: no text, or a second esc within three seconds.
@@ -58,6 +60,7 @@ final class Draft: ObservableObject {
         subject = o.subject
         body = o.body
         parent = o.parent
+        signOff = o.signOff
     }
 
     /// ⌘B, ⌘I or ⌘K around the selection, or at the caret.
@@ -117,12 +120,14 @@ struct Composer: View {
                         .focused($focus, equals: .body)
                         .frame(minHeight: 24)
                         .padding(.leading, -5)
-                    Text(Outgoing.signOff.joined(separator: "\n"))
-                        .font(Theme.sans(15))
-                        .lineSpacing(5)
-                        .foregroundStyle(Theme.pencil)
-                        .padding(.top, 20)
-                        .accessibilityLabel("Sign-off, added to every mail")
+                    if !d.signOff.isEmpty {
+                        Text(d.signOff.joined(separator: "\n"))
+                            .font(Theme.sans(15))
+                            .lineSpacing(5)
+                            .foregroundStyle(Theme.pencil)
+                            .padding(.top, 20)
+                            .accessibilityLabel("Sign-off, added to every mail")
+                    }
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 14)

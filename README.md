@@ -14,7 +14,7 @@ The first versions still sent me to Gmail to read a message or answer it in two 
 
 **A round.** Unread inbox mail since the last round, newest first. Mail your Gmail filters move out of the inbox never shows up. Rounds land on a fixed grid from midnight, so every 60 minutes means on the hour.
 
-**Read and reply.** ↵ opens a message in Post. R answers everyone on it, in the same Gmail thread. You write plain text with a little markdown, and Post adds the sign-off.
+**Read and reply.** ↵ opens a message in Post. R answers everyone on it, in the same Gmail thread. You write plain text with a little markdown, and Post adds your sign-off.
 
 <p>
   <img src="assets/reader.png" width="49%" alt="Reading a message in Post">
@@ -66,6 +66,7 @@ Post asks for one scope, `gmail.modify`. It covers reading mail, sending, markin
 
 Optional:
 
+- **Sign-off.** Put the lines you want under every mail in `~/.config/post/signature.txt`, exactly as they should appear. The composer shows them under your text. Without the file, Post adds nothing. Edits apply to the next mail you open.
 - **Other addresses of yours.** Reply all leaves out the account you signed in with. Put any other addresses of yours (a team alias, a newsletter sender) in `~/.config/post/not-me.txt`, one per line. Lines starting with `#` are comments.
 - **Contacts.** The first New mail asks for access to Contacts, for address suggestions. Post works without it; you type addresses in full.
 
@@ -102,7 +103,7 @@ Post › Deliver Every sets 60, 90 or 120 minutes between rounds. Closing the wi
 - Each round reads its mail in full, so opening a message never waits on the network.
 - Plain-text mail shows in IBM Plex Sans with its links clickable. HTML mail shows as the sender made it, with scripts off and remote images blocked, so tracking pixels never load. Links open in your browser.
 - Reply all writes to the sender (or Reply-To), To and Cc, minus you and `not-me.txt`. A sent reply marks the original read and leaves it in the inbox.
-- Every mail ends with exactly one empty line, then the sign-off. The HTML Post sends sets no font, size or color, so it reads in the recipient's own defaults.
+- With a sign-off, every mail ends with exactly one empty line, then the sign-off. The HTML Post sends sets no font, size or color, so it reads in the recipient's own defaults.
 - Sending is instant on screen. If Gmail refuses a message, it comes back in a New mail window with the error and your text.
 - Fetching early works, but Post counts it. The title bar shows Early and the count for the rest of the day.
 - Between rounds the button's ring fills as the next round nears. Drag the button wherever you like. Each launch puts it back below the Apple menu and centers the window.

@@ -2,17 +2,25 @@ import XCTest
 @testable import Post
 
 final class OutgoingTests: XCTestCase {
+    let sig = Outgoing.signOff("Cheers,\r\nAna\n\nSent from Post\n\n \n")
+
     func testSignOffSitsExactlyOneEmptyLineUnderTheBody() {
-        let tail = ["", "Have a beautiful day!", "P ツ", "", "Short on purpose."]
-        XCTAssertEqual(Outgoing.signed("Hi Lena,\n\nYes."), ["Hi Lena,", "", "Yes."] + tail)
-        XCTAssertEqual(Outgoing.signed("Yes.  \n\n\n \n"), ["Yes."] + tail)
-        XCTAssertEqual(Outgoing.signed(" \n"), Outgoing.signOff)
+        XCTAssertEqual(sig, ["Cheers,", "Ana", "", "Sent from Post"])
+        XCTAssertEqual(Outgoing.signed("Hi Lena,\n\nYes.", sig), ["Hi Lena,", "", "Yes.", ""] + sig)
+        XCTAssertEqual(Outgoing.signed("Yes.  \n\n\n \n", sig), ["Yes.", ""] + sig)
+        XCTAssertEqual(Outgoing.signed(" \n", sig), sig)
+    }
+
+    func testNoSignatureFileMeansNoSignOff() {
+        XCTAssertEqual(Outgoing.signOff(""), [])
+        XCTAssertEqual(Outgoing.signOff(" \n\n"), [])
+        XCTAssertEqual(Outgoing.signed("Yes.\n\n", []), ["Yes."])
     }
 
     func testHtmlHasListsMarksLinksAndNoStyling() {
-        let html = Outgoing.html("**Thursday** works, *if* <you> agree:\n- one\n- [two](https://rdcl.is)\nDone")
+        let html = Outgoing.html("**Thursday** works, *if* <you> agree:\n- one\n- [two](https://rdcl.is)\nDone", sig)
         XCTAssertTrue(html.hasPrefix("<div><b>Thursday</b> works, <i>if</i> &lt;you&gt; agree:</div><ul><li>one</li><li><a href=\"https://rdcl.is\">two</a></li></ul><div>Done</div><div><br></div>"))
-        XCTAssertTrue(html.hasSuffix("<div>P ツ</div><div><br></div><div>Short on purpose.</div>"))
+        XCTAssertTrue(html.hasSuffix("<div>Ana</div><div><br></div><div>Sent from Post</div>"))
         XCTAssertFalse(html.contains("style"))
         XCTAssertFalse(html.contains("font"))
     }
@@ -28,7 +36,7 @@ final class OutgoingTests: XCTestCase {
 
     func testMimeThreadsTheReplyAndCarriesBothParts() {
         let raw = Outgoing.mime(to: [Address(name: "Marc Schröder", email: "marc@example.com")], cc: [], subject: "Re: Vorwort",
-                                body: "Ja.", inReplyTo: "<b@x>", references: "<a@x>", boundary: "B")
+                                body: "Ja.", signOff: sig, inReplyTo: "<b@x>", references: "<a@x>", boundary: "B")
         XCTAssertTrue(raw.hasPrefix("To: =?UTF-8?B?TWFyYyBTY2hyw7ZkZXI=?= <marc@example.com>\r\nSubject: Re: Vorwort\r\nIn-Reply-To: <b@x>\r\nReferences: <a@x> <b@x>\r\n"))
         XCTAssertFalse(raw.contains("From:"))
         XCTAssertFalse(raw.contains("Cc:"))

@@ -28,6 +28,8 @@ enum Paths {
     static let state = dir.appendingPathComponent("state.json")
     /// Addresses reply all leaves out, one per line. Pascal edits it by hand.
     static let notMe = dir.appendingPathComponent("not-me.txt")
+    /// The sign-off under every mail, as typed. Pascal edits it by hand.
+    static let signature = dir.appendingPathComponent("signature.txt")
 }
 
 /// The OAuth client Google Cloud hands out as a JSON download.

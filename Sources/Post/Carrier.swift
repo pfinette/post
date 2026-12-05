@@ -218,7 +218,7 @@ final class Carrier: ObservableObject {
         case "read": read()
         case "html": sel = 1; read()
         case "reply": read(); startReply(); reply?.body = "Hi Lena,\n\n**Thursday 19 March** works. Two things:\n\n- Can we start at 9:30? I land at 7:40.\n- Please send the participant list to Marc and me."
-        case "compose": composing = true
+        case "compose": compose.signOff = Self.signOff(); composing = true
         default: break
         }
     }
@@ -289,6 +289,7 @@ final class Carrier: ObservableObject {
         d.cc = r.cc.map(\.display).joined(separator: ", ")
         d.subject = l.subject.lowercased().hasPrefix("re:") ? l.subject : "Re: \(l.subject)"
         d.parent = .init(id: l.id, thread: l.thread, messageID: l.messageID, references: l.references)
+        d.signOff = Self.signOff()
         reply = d
         mode = .reply
     }
@@ -296,7 +297,12 @@ final class Carrier: ObservableObject {
     func newMail() {
         guard phase == .ready else { return }
         book.load(ask: true)
+        if !composing { compose.signOff = Self.signOff() }
         composing = true
+    }
+
+    private static func signOff() -> [String] {
+        Outgoing.signOff((try? String(contentsOf: Paths.signature, encoding: .utf8)) ?? "")
     }
 
     /// Esc on a draft: the first press on one with text arms, the second discards.
@@ -317,7 +323,7 @@ final class Carrier: ObservableObject {
         let cc = addresses(d.cc)
         guard !to.isEmpty else { d.error = "Add someone to send to"; return }
         guard (to + cc).allSatisfy({ !$0.email.isEmpty }) else { d.error = "Check the addresses"; return }
-        let raw = Outgoing.mime(to: to, cc: cc, subject: d.subject, body: d.body,
+        let raw = Outgoing.mime(to: to, cc: cc, subject: d.subject, body: d.body, signOff: d.signOff,
                                 inReplyTo: d.parent?.messageID ?? "", references: d.parent?.references ?? "")
         let copy = d.copy()
 

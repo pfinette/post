@@ -4,24 +4,34 @@ import Foundation
 // light markup with no font, size or color, and both end in the sign-off.
 
 enum Outgoing {
-    static let signOff = ["Have a beautiful day!", "P ツ", "", "Short on purpose."]
-
-    /// The body without trailing blank lines, exactly one empty line, then the sign-off.
-    static func signed(_ body: String) -> [String] {
-        var b = body.replacingOccurrences(of: "\r\n", with: "\n")
-        while b.last?.isWhitespace == true { b.removeLast() }
-        return (b.isEmpty ? [] : b.components(separatedBy: "\n") + [""]) + signOff
+    /// The lines of signature.txt, without trailing blank lines. No file, no sign-off.
+    static func signOff(_ file: String) -> [String] {
+        let lines = trimmed(file)
+        return lines.isEmpty ? [] : lines.components(separatedBy: "\n")
     }
 
-    static func plain(_ body: String) -> String {
-        signed(body).joined(separator: "\r\n") + "\r\n"
+    /// The body without trailing blank lines, then exactly one empty line and the sign-off, if there is one.
+    static func signed(_ body: String, _ signOff: [String]) -> [String] {
+        let b = trimmed(body)
+        let lines = b.isEmpty ? [] : b.components(separatedBy: "\n")
+        return lines.isEmpty || signOff.isEmpty ? lines + signOff : lines + [""] + signOff
+    }
+
+    private static func trimmed(_ s: String) -> String {
+        var s = s.replacingOccurrences(of: "\r\n", with: "\n")
+        while s.last?.isWhitespace == true { s.removeLast() }
+        return s
+    }
+
+    static func plain(_ body: String, _ signOff: [String]) -> String {
+        signed(body, signOff).joined(separator: "\r\n") + "\r\n"
     }
 
     /// One div per line, as Gmail writes its own mail, and "- " lines as a list.
-    static func html(_ body: String) -> String {
+    static func html(_ body: String, _ signOff: [String]) -> String {
         var out = ""
         var inList = false
-        for line in signed(body) {
+        for line in signed(body, signOff) {
             let item = line.hasPrefix("- ")
             if item != inList {
                 out += item ? "<ul>" : "</ul>"
@@ -82,7 +92,7 @@ enum Outgoing {
 
     /// The whole RFC 5322 message, ready for Gmail's send call. No From header, so Gmail fills in
     /// the account's own name and address.
-    static func mime(to: [Address], cc: [Address], subject: String, body: String,
+    static func mime(to: [Address], cc: [Address], subject: String, body: String, signOff: [String],
                      inReplyTo: String = "", references: String = "", boundary: String = "post-\(UUID().uuidString)") -> String {
         var h = ["To: \(to.map(address).joined(separator: ",\r\n "))"]
         if !cc.isEmpty { h.append("Cc: \(cc.map(address).joined(separator: ",\r\n "))") }
@@ -97,7 +107,7 @@ enum Outgoing {
             "--\(boundary)\r\nContent-Type: \(type); charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
                 + Data(s.utf8).base64EncodedString(options: .lineLength76Characters) + "\r\n"
         }
-        return h.joined(separator: "\r\n") + "\r\n\r\n" + part("text/plain", plain(body)) + part("text/html", html(body)) + "--\(boundary)--\r\n"
+        return h.joined(separator: "\r\n") + "\r\n\r\n" + part("text/plain", plain(body, signOff)) + part("text/html", html(body, signOff)) + "--\(boundary)--\r\n"
     }
 }
 
