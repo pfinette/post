@@ -54,7 +54,11 @@ NSGraphicsContext.restoreGraphicsState()
 
 let w = 560.0
 let h = w * horn.size.height / horn.size.width
-horn.draw(in: NSRect(x: (1024 - w) / 2, y: (1024 - h) / 2, width: w, height: h))
+
+// The ring sits 32 px left of the horn's middle, and the eye centers on the ring.
+// Moving the horn 8 px right balances the two.
+let nudge = 8.0
+horn.draw(in: NSRect(x: (1024 - w) / 2 + nudge, y: (1024 - h) / 2, width: w, height: h))
 
 NSGraphicsContext.restoreGraphicsState()
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
