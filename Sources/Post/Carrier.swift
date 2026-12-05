@@ -306,7 +306,6 @@ final class Carrier: ObservableObject {
         guard phase == .ready else { return }
         book.load(ask: true)
         _ = notMine()
-        syncRecipients()
         if !composing { compose.signOff = Self.signOff() }
         composing = true
     }
@@ -322,7 +321,8 @@ final class Carrier: ObservableObject {
         return skip
     }
 
-    /// Updates the recipient index in the background. The first run scans all of Sent, which takes about an hour.
+    /// Updates the recipient index in the background, at launch, sign-in and after each round.
+    /// The first run scans all of Sent, which takes about an hour.
     private func syncRecipients() {
         guard let gmail else { return }
         Task {
