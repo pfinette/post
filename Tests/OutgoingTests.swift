@@ -3,7 +3,7 @@ import XCTest
 
 final class OutgoingTests: XCTestCase {
     func testSignOffSitsExactlyOneEmptyLineUnderTheBody() {
-        let tail = ["", "Have a beautiful day!", "P ツ", "", "-- ", "Short on purpose."]
+        let tail = ["", "Have a beautiful day!", "P ツ", "", "Short on purpose."]
         XCTAssertEqual(Outgoing.signed("Hi Lena,\n\nYes."), ["Hi Lena,", "", "Yes."] + tail)
         XCTAssertEqual(Outgoing.signed("Yes.  \n\n\n \n"), ["Yes."] + tail)
         XCTAssertEqual(Outgoing.signed(" \n"), Outgoing.signOff)
@@ -12,7 +12,7 @@ final class OutgoingTests: XCTestCase {
     func testHtmlHasListsMarksLinksAndNoStyling() {
         let html = Outgoing.html("**Thursday** works, *if* <you> agree:\n- one\n- [two](https://rdcl.is)\nDone")
         XCTAssertTrue(html.hasPrefix("<div><b>Thursday</b> works, <i>if</i> &lt;you&gt; agree:</div><ul><li>one</li><li><a href=\"https://rdcl.is\">two</a></li></ul><div>Done</div><div><br></div>"))
-        XCTAssertTrue(html.contains("<div>-- </div><div>Short on purpose.</div>"))
+        XCTAssertTrue(html.hasSuffix("<div>P ツ</div><div><br></div><div>Short on purpose.</div>"))
         XCTAssertFalse(html.contains("style"))
         XCTAssertFalse(html.contains("font"))
     }

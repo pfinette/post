@@ -4,7 +4,7 @@ import Foundation
 // light markup with no font, size or color, and both end in the sign-off.
 
 enum Outgoing {
-    static let signOff = ["Have a beautiful day!", "P ツ", "", "-- ", "Short on purpose."]
+    static let signOff = ["Have a beautiful day!", "P ツ", "", "Short on purpose."]
 
     /// The body without trailing blank lines, exactly one empty line, then the sign-off.
     static func signed(_ body: String) -> [String] {
