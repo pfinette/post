@@ -119,6 +119,7 @@ struct Composer: View {
                         .scrollDisabled(true)
                         .scrollContentBackground(.hidden)
                         .focused($focus, equals: .body)
+                        .onChange(of: d.selection) { DispatchQueue.main.async(execute: followCaret) }
                         .frame(minHeight: 24)
                         .padding(.leading, -5)
                     if !d.signOff.isEmpty {
@@ -240,4 +241,15 @@ private struct RecipientField: View {
         let head = text.lastIndex(of: ",").map { String(text[...$0]) + " " } ?? ""
         text = head + p.display + ", "
     }
+}
+
+/// Keeps the caret in view. The editor never scrolls itself, so the outer ScrollView has to follow.
+@MainActor private func followCaret() {
+    guard let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
+          let outer = tv.enclosingScrollView?.enclosingScrollView,
+          let doc = outer.documentView, let win = tv.window else { return }
+    let caret = NSRange(location: NSMaxRange(tv.selectedRange()), length: 0)
+    let onScreen = tv.firstRect(forCharacterRange: caret, actualRange: nil)
+    let r = tv.convert(win.convertFromScreen(onScreen), from: nil)
+    doc.scrollToVisible(tv.convert(r.insetBy(dx: -1, dy: -14), to: doc))
 }
