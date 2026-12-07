@@ -2,7 +2,6 @@
 
 # Build Post.app (universal: Apple Silicon and Intel) and install it to /Applications/Werkzeuge.
 # Pass --build-only to stop after assembling .build/bundle.noindex/Post.app.
-# Pass --zip to also write .build/Post-<version>.zip for a GitHub release, then stop.
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -58,13 +57,6 @@ PLIST
 codesign --force --deep --sign - "$APP"
 echo "==> Assembled $APP"
 [[ "${1:-}" == "--build-only" ]] && exit 0
-if [[ "${1:-}" == "--zip" ]]; then
-  ZIP=".build/Post-${VERSION}.zip"
-  rm -f "$ZIP"
-  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
-  echo "==> Wrote $ZIP"
-  exit 0
-fi
 
 # Replace a running copy, then start the new one.
 RUNNING=0
