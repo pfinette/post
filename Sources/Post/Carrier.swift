@@ -70,6 +70,7 @@ final class Carrier: ObservableObject {
     private(set) var email = ""
     private var gmail: Gmail?
     private var fetching = false
+    private var checking = false
     private var loading = Set<String>()
     private var timer: Timer?
 
@@ -102,14 +103,17 @@ final class Carrier: ObservableObject {
         tick()
     }
 
-    /// Drops rows on screen that were read, archived or deleted in Gmail while Post was closed or asleep.
-    /// A failed check keeps every row.
+    /// Drops rows on screen that were read, archived or deleted in Gmail. Runs at launch, on wake and on
+    /// every tick. The mail open in the reader stays until you leave it. A failed check keeps every row.
     private func recheck() {
-        guard phase == .ready, let gmail, !rows.isEmpty else { return }
+        guard phase == .ready, let gmail, !rows.isEmpty, !checking else { return }
+        checking = true
         let ids = rows.map(\.id)
         Task {
+            defer { checking = false }
             do {
-                let gone = Set(ids).subtracting(try await gmail.stillUnread(ids))
+                var gone = Set(ids).subtracting(try await gmail.stillUnread(ids))
+                if mode != .list, let open = current?.id { gone.remove(open) }
                 guard !gone.isEmpty else { return }
                 (rows, sel) = prune(rows, sel: sel, gone: gone)
                 gone.forEach { letters[$0] = nil }
@@ -158,6 +162,8 @@ final class Carrier: ObservableObject {
     func tick() {
         if phase == .ready && Schedule.due(last: Date(timeIntervalSince1970: TimeInterval(saved.last)), now: Date(), every: saved.every) {
             deliver()
+        } else {
+            recheck()
         }
     }
 

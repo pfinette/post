@@ -31,6 +31,7 @@ SwiftUI app, no dependencies. See README.md for setup and keys.
 - The recipient index is the one exception. `~/.config/post/recipients.json` holds address, name, send count and last date for everyone in Sent, plus the scan's checkpoint. Deleting it makes Post rescan.
 - The first scan reads about 29,000 Sent messages one at a time, which takes about an hour. Keep it sequential and paced: Gmail answers 403 rateLimitExceeded when reads come too fast, and `patiently` honors Retry-After. Later syncs read only Gmail's history since the last one.
 - Suggestions leave out the account and `not-me.txt`.
+- Every 30-second tick between rounds asks Gmail which rows on screen are still unread in the inbox and drops the rest, so mail handled in Gmail leaves Post. The mail open in the reader stays until you leave it.
 - Rounds overlap the last one by 10 minutes, because Gmail's search lags delivery. `seen` holds the last round's listed ids so the overlap never shows mail twice. `rows` keeps the round on screen across a quit.
 - In a draft only esc, ⌘↵ and ⌘B/⌘I/⌘K belong to Post; every other key is typing. The key monitor in `main.swift` decides this, so check it when adding a key.
 - Outgoing HTML carries no font, size or color. Every mail ends with exactly one empty line, then the lines of `~/.config/post/signature.txt`, read when a draft opens. No file, no sign-off.
