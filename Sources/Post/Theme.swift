@@ -37,6 +37,7 @@ enum Theme {
 }
 
 /// A key printed as a keycap, then the word for what it does. A click does what the key does.
+/// It never takes keyboard focus, so Space can't press it.
 struct Hint: View {
     let key: String
     let label: String
@@ -60,6 +61,7 @@ struct Hint: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(false)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel(label)
@@ -86,7 +88,7 @@ struct Key: View {
     }
 }
 
-/// The one yellow key. ⌘↵ reaches it through the app's key handler.
+/// The one yellow key. ⌘↵ reaches it through the app's key handler. It never takes focus, so Space can't send.
 struct SendKey: View {
     let action: () -> Void
 
@@ -106,6 +108,7 @@ struct SendKey: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(false)
         .accessibilityLabel("Send")
     }
 }

@@ -31,6 +31,20 @@ func prune(_ rows: [Mail], sel: Int, gone: Set<String>) -> ([Mail], Int) {
     return (kept, kept.firstIndex { $0.id == current } ?? min(sel, max(kept.count - 1, 0)))
 }
 
+/// Puts a round's new mail above `rows`, skipping mail already there, and keeps the selection on the same mail.
+func merge(_ rows: [Mail], sel: Int, fresh: [Mail]) -> ([Mail], Int) {
+    let new = fresh.filter { m in !rows.contains { $0.id == m.id } }
+    return (new + rows, rows.isEmpty ? 0 : sel + new.count)
+}
+
+/// Puts `mail` back at `at` and keeps the selection on the same mail.
+func restore(_ rows: [Mail], sel: Int, mail: Mail, at: Int) -> ([Mail], Int) {
+    let at = min(at, rows.count)
+    var out = rows
+    out.insert(mail, at: at)
+    return (out, !rows.isEmpty && sel >= at ? sel + 1 : sel)
+}
+
 @MainActor
 final class Carrier: ObservableObject {
     enum Phase { case starting, needClient, needSignIn, signingIn, ready }
@@ -215,18 +229,10 @@ final class Carrier: ObservableObject {
     }
 
     private func land(_ mail: [Mail], at: Date) {
-        if rows.isEmpty {
-            sel = 0
-        }
-        let fresh = mail.filter { m in !rows.contains { $0.id == m.id } }
         // Newest stay on top, so a later round goes above what is left of the last.
-        if !fresh.isEmpty {
-            if !rows.isEmpty { sel += fresh.count }
-            rows.insert(contentsOf: fresh, at: 0)
-            delivered = at
-        } else if rows.isEmpty {
-            delivered = at
-        }
+        let before = rows.count
+        (rows, sel) = merge(rows, sel: sel, fresh: mail)
+        if rows.count > before || rows.isEmpty { delivered = at }
         // POST_DEMO=read, html, reply and compose open those screens, for screenshots.
         switch ProcessInfo.processInfo.environment["POST_DEMO"] {
         case "read": read()
@@ -247,16 +253,18 @@ final class Carrier: ObservableObject {
             url.queryItems = [.init(name: "authuser", value: email)]
             url.fragment = "all/\(m.thread)"
             if let u = url.url { NSWorkspace.shared.open(u) }
-        case .archive:
+        case .archive, .trash:
+            // A failed call puts the mail back, so it isn't left unread in Gmail where Post never shows it again.
             if let gmail {
                 Task {
-                    do { try await gmail.archive(m.id) } catch Fail.auth { signOut() } catch { self.error = Self.describe(error) }
-                }
-            }
-        case .trash:
-            if let gmail {
-                Task {
-                    do { try await gmail.trash(m.id) } catch Fail.auth { signOut() } catch { self.error = Self.describe(error) }
+                    do {
+                        try await act == .archive ? gmail.archive(m.id) : gmail.trash(m.id)
+                    } catch Fail.auth {
+                        signOut()
+                    } catch {
+                        (rows, sel) = restore(rows, sel: sel, mail: m, at: i)
+                        flash(act == .archive ? "Not archived. It's back in the list." : "Not trashed. It's back in the list.")
+                    }
                 }
             }
         case .keep:

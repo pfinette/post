@@ -29,9 +29,11 @@ final class Draft: ObservableObject {
     var signOff: [String] = []
     private var armed: Date?
 
-    /// True when the draft can go: no text, or a second esc within three seconds.
+    /// True when the draft can go: nothing typed, or a second esc within three seconds.
+    /// A reply fills To, Cc and Subject itself, so only its body counts.
     func mayDiscard() -> Bool {
-        if body.allSatisfy(\.isWhitespace) { return true }
+        let typed = parent == nil ? to + cc + subject + body : body
+        if typed.allSatisfy(\.isWhitespace) { return true }
         if let a = armed, Date().timeIntervalSince(a) < 3 { return true }
         armed = Date()
         error = "Press esc again to discard"

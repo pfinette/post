@@ -68,8 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         draft.sizingOptions = []
         composer.contentView = draft
 
+        window.center()
         keeper = Keeper(window: window)
-        keeper.place()
         // The sink runs before the change lands, so read it next turn.
         watch = carrier.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async {
@@ -266,7 +266,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 }
 
 /// Shows the window while a round, a reply or a sign-in needs it, and hides it otherwise.
-/// Each launch centers it.
 @MainActor
 final class Keeper {
     static let big = NSSize(width: 560, height: 540)
@@ -279,10 +278,6 @@ final class Keeper {
 
     init(window: NSWindow) {
         self.window = window
-    }
-
-    func place() {
-        window.center()
     }
 
     func apply(idle: Bool, activate: Bool) {

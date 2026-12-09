@@ -244,10 +244,7 @@ actor Gmail {
 
     /// Move one message to Trash, where Gmail keeps it for 30 days.
     func trash(_ id: String) async throws {
-        var req = URLRequest(url: URL(string: "\(Self.api)/messages/\(id)/trash")!)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
-        do { _ = try await Self.send(req) } catch { access = nil; throw error }
+        try await postJSON("/messages/\(id)/trash", [String: String]())
     }
 
     private func token() async throws -> String {

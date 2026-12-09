@@ -30,7 +30,7 @@ cp assets/posthorn.svg "$APP/Contents/Resources/posthorn.svg"
 mkdir -p "$APP/Contents/Resources/Fonts"
 cp assets/fonts/IBMPlexSans-Variable.ttf assets/fonts/OFL.txt "$APP/Contents/Resources/Fonts/"
 
-VERSION=0.6.0
+VERSION=0.6.1
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
