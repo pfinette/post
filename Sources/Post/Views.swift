@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 
 // The window is the screen: the round as a list, one message in the reader, or
-// a reply. Between rounds Post shows only the floating button.
+// a reply. Between rounds Post is only a posthorn in the menu bar.
 
 struct RootView: View {
     @ObservedObject var c: Carrier
@@ -43,7 +43,7 @@ private let clockFormat: DateFormatter = {
     return f
 }()
 
-private func clock(_ d: Date?) -> String {
+func clock(_ d: Date?) -> String {
     d.map(clockFormat.string) ?? "--:--"
 }
 
@@ -52,85 +52,38 @@ private func when(_ d: Date) -> String {
     Calendar.current.isDateInToday(d) ? clock(d) : "\(d.formatted(.dateTime.weekday(.abbreviated))) \(clock(d))"
 }
 
-/// The posthorn in a ring that fills as the next round nears. Click to open Post, drag to move it.
-/// On hover a pen disc slides out on the side with room. Click it to write new mail.
-struct FloatButton: View {
-    @ObservedObject var c: Carrier
-    let panel: NSPanel
-    @State private var grab: (mouse: NSPoint, origin: NSPoint)?
+/// The menu bar posthorn, a template image so macOS tints it like its own icons.
+/// It never shows time. A dot means a round is waiting.
+enum MenuHorn {
+    static let plain = draw(dot: false)
+    static let waiting = draw(dot: true)
 
     /// The Bundespost posthorn, drawn from its SVG so it stays sharp at any size.
-    static let horn: NSImage? = {
+    private static let horn: NSImage? = {
         let dev = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../assets/posthorn.svg").standardized
         return NSImage(contentsOf: Bundle.main.url(forResource: "posthorn", withExtension: "svg") ?? dev)
     }()
 
-    /// Flush with the screen's right edge, so only the left side is rounded.
-    static let tab = UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9)
+    /// As tall as the boxed icons beside it, and half a point low, because the bell carries the weight.
+    private static func draw(dot: Bool) -> NSImage {
+        let img = NSImage(size: NSSize(width: 24, height: 18), flipped: false) { _ in
+            let h: CGFloat = 15.5
+            let w = h / (horn.map { $0.size.height / $0.size.width } ?? 0.8)
+            horn?.draw(in: NSRect(x: 0, y: (18 - h) / 2 - 0.5, width: w, height: h))
+            if dot {
 
-    var body: some View {
-        VStack(spacing: 6) {
-            if c.pen { pen }
-            horn
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    }
-
-    /// The posthorn, with the next round's progress climbing the tab's inner edge.
-    private var horn: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { t in
-            let every = Double(c.saved.every * 60)
-            let gone = c.error == nil ? min(max(1 - c.next.timeIntervalSince(t.date) / every, 0), 1) : 1
-            let bar = 28.0
-            ZStack {
-                Self.tab.fill(Theme.postYellow)
-                Capsule().fill(Theme.postBlack.opacity(0.18)).frame(width: 2.5, height: bar).position(x: 4.5, y: 22)
-                Capsule().fill(c.error == nil ? Theme.postBlack : Theme.postRed)
-                    .frame(width: 2.5, height: max(2.5, bar * gone))
-                    .position(x: 4.5, y: 22 + bar / 2 - max(2.5, bar * gone) / 2)
-                if let h = Self.horn {
-                    Image(nsImage: h).resizable().scaledToFit().frame(width: 17).position(x: 19, y: 22)
-                }
+                // A clear ring keeps the dot apart from the horn's bell.
+                let c = NSPoint(x: 21, y: 14)
+                NSGraphicsContext.current?.compositingOperation = .clear
+                NSBezierPath(ovalIn: NSRect(x: c.x - 4.25, y: c.y - 4.25, width: 8.5, height: 8.5)).fill()
+                NSGraphicsContext.current?.compositingOperation = .sourceOver
+                NSColor.black.setFill()
+                NSBezierPath(ovalIn: NSRect(x: c.x - 2.75, y: c.y - 2.75, width: 5.5, height: 5.5)).fill()
             }
+            return true
         }
-        .frame(width: Keeper.button.width, height: Keeper.button.height)
-        .contentShape(Self.tab)
-        .gesture(
-            // Slides along the right edge of whichever screen the pointer is on, in screen coordinates
-            // because the panel moves under the gesture's own frame. The top keeps room for the pen tab.
-            DragGesture(minimumDistance: 3)
-                .onChanged { _ in
-                    let mouse = NSEvent.mouseLocation
-                    let g = grab ?? (mouse, panel.frame.origin)
-                    grab = g
-                    guard let s = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? panel.screen)?.visibleFrame else { return }
-                    let y = min(max(g.origin.y + mouse.y - g.mouse.y, s.minY), s.maxY - Keeper.button.height - Keeper.penRoom)
-                    panel.setFrameOrigin(NSPoint(x: s.maxX - panel.frame.width, y: y))
-                }
-                .onEnded { _ in grab = nil }
-        )
-        .onTapGesture { c.peek = true }
-        .help(c.error ?? "Next delivery \(clock(c.next)). Click to open Post.")
-        .accessibilityElement()
-        .accessibilityLabel(c.error == nil ? "Post, next delivery \(clock(c.next))" : "Post, error")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { c.peek = true }
-    }
-
-    private var pen: some View {
-        Image(systemName: "pencil")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Theme.postBlack)
-            .padding(.leading, 2)
-            .frame(width: Keeper.button.width, height: Keeper.penRoom - 6)
-            .background(Self.tab.fill(Theme.postYellow))
-            .contentShape(Self.tab)
-            .onTapGesture { c.newMail() }
-            .help("New mail")
-            .accessibilityElement()
-            .accessibilityLabel("New mail")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { c.newMail() }
+        img.isTemplate = true
+        return img
     }
 }
 
@@ -220,6 +173,7 @@ private struct Rows: View {
                                 c.read()
                             }
                             .accessibilityAction(named: "Keep") { c.act(i, .keep) }
+                            .accessibilityAction(named: "Archive") { c.act(i, .archive) }
                             .accessibilityAction(named: "Trash") { c.act(i, .trash) }
                             .accessibilityAction(named: "Open in Gmail") { c.act(i, .open) }
                             .id(m.id)
@@ -411,6 +365,8 @@ private struct Footer: View {
                     Hint(key: "↵", label: "Read") { c.read() }
                 }
                 Hint(key: "Space", label: "Keep") { c.act(c.sel, .keep) }
+                Hint(key: "E", label: "Archive") { c.act(c.sel, .archive) }
+                    .help("Mark read and archive")
                 Hint(key: "D", label: "Trash") { c.act(c.sel, .trash) }
                 Hint(key: "G", label: "Gmail") { c.act(c.sel, .open) }
             }

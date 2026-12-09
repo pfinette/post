@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Paper and ink in IBM Plex Sans. Bundespost yellow marks the two doors and
-// nothing else: the posthorn, where mail comes in, and Send, where it goes out.
+// Paper and ink in IBM Plex Sans. Bundespost yellow marks Send and nothing else.
 
 enum Theme {
     static let paperNS = dynNS(0xFFFFFF, 0x1E1F22)
@@ -18,7 +17,6 @@ enum Theme {
     /// RAL 1032 broom yellow and the posthorn's black, the same in both themes.
     static let postYellow = Color(nsColor: rgb(0xDDB20F))
     static let postBlack = Color(nsColor: rgb(0x231F20))
-    static let postRed = Color(nsColor: rgb(0xB5342B))
 
     /// IBM Plex Sans, bundled in Contents/Resources/Fonts. SwiftUI falls back to the system font if it fails to load.
     static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {

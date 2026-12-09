@@ -6,7 +6,7 @@ import Security
 
 // Gmail over REST. OAuth for a desktop client with a loopback redirect and
 // PKCE, then: list unread inbox mail, read it in full, check it is still waiting,
-// trash it, send, and mark a replied message read.
+// trash or archive it, send, and mark a replied message read.
 
 struct Mail: Identifiable, Equatable, Sendable, Codable {
     let id: String
@@ -204,6 +204,12 @@ actor Gmail {
     func markRead(_ id: String) async throws {
         struct Modify: Encodable { let removeLabelIds: [String] }
         try await postJSON("/messages/\(id)/modify", Modify(removeLabelIds: ["UNREAD"]))
+    }
+
+    /// Mark read and take out of the inbox, so the archive holds no unread mail.
+    func archive(_ id: String) async throws {
+        struct Modify: Encodable { let removeLabelIds: [String] }
+        try await postJSON("/messages/\(id)/modify", Modify(removeLabelIds: ["INBOX", "UNREAD"]))
     }
 
     /// The ids from `ids` that are still unread in the inbox. Mail read, archived or deleted elsewhere drops out.

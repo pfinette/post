@@ -30,7 +30,7 @@ cp assets/posthorn.svg "$APP/Contents/Resources/posthorn.svg"
 mkdir -p "$APP/Contents/Resources/Fonts"
 cp assets/fonts/IBMPlexSans-Variable.ttf assets/fonts/OFL.txt "$APP/Contents/Resources/Fonts/"
 
-VERSION=0.5.2
+VERSION=0.6.0
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,6 +47,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>LSUIElement</key><true/>
   <key>ATSApplicationFontsPath</key><string>Fonts</string>
   <key>NSContactsUsageDescription</key><string>Post suggests addresses from Contacts as you write mail.</string>
 </dict>

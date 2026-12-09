@@ -4,33 +4,28 @@ import XCTest
 
 @MainActor
 final class KeeperTests: XCTestCase {
-    func testWindowAndButtonEachReturnToTheirSpot() {
+    func testWindowHidesWhenIdleAndReturnsToItsSpot() {
         let screen = NSScreen.main!.visibleFrame
         let w = NSWindow(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: Keeper.button), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         let big = NSRect(x: screen.minX + 100, y: screen.minY + 100, width: 560, height: 520)
         w.setFrame(big, display: false)
-        let k = Keeper(window: w, panel: p)
+        let k = Keeper(window: w)
 
-        // Launch with an empty round: only the button shows.
-        k.apply(small: true, activate: false)
+        // Launch with an empty round: no window.
+        k.apply(idle: true, activate: false)
         XCTAssertFalse(w.isVisible)
-        XCTAssertTrue(p.isVisible)
 
-        // The user drags the button into a corner, then mail lands.
-        let corner = NSPoint(x: screen.maxX - 56, y: screen.maxY - 56)
-        p.setFrameOrigin(corner)
-        k.apply(small: false, activate: false)
+        // Mail lands.
+        k.apply(idle: false, activate: false)
         XCTAssertTrue(w.isVisible)
-        XCTAssertFalse(p.isVisible)
         XCTAssertEqual(w.frame, big)
 
-        // The user moves the window, triages everything, and the button returns to its corner.
+        // The user moves the window and triages everything. The next round opens it where it was.
         let moved = big.offsetBy(dx: 40, dy: -30)
         w.setFrame(moved, display: false)
-        k.apply(small: true, activate: false)
-        XCTAssertEqual(p.frame.origin, corner)
-        k.apply(small: false, activate: false)
+        k.apply(idle: true, activate: false)
+        XCTAssertFalse(w.isVisible)
+        k.apply(idle: false, activate: false)
         XCTAssertEqual(w.frame, moved)
     }
 }

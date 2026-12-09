@@ -3,19 +3,19 @@ import Combine
 import SwiftUI
 
 // Post: Gmail delivered on a schedule. Between rounds the window gives way to
-// a floating posthorn button. A round lists sender and subject; each message
-// is read, replied to, trashed, opened in Gmail, or kept unread.
+// a posthorn in the menu bar. A round lists sender and subject; each message
+// is read, replied to, archived, trashed, opened in Gmail, or kept unread.
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate {
     private let carrier = Carrier()
     private var window: NSWindow!
-    private var panel: NSPanel!
     private var composer: NSWindow!
     private var keeper: Keeper!
     private var watch: AnyCancellable?
-    /// Bumped on every hover change, so a late tuck can tell it was overtaken.
-    private var hoverTurn = 0
+    private var status: NSStatusItem!
+    /// The menu's first line: the next delivery, a waiting round, or an error.
+    private var headline: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // POST_APPEARANCE=dark|light pins the appearance, for screenshots.
@@ -25,11 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         default: break
         }
         installMenu()
+        installStatus()
         Mailroom.warm()
 
         window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Keeper.big),
-            // No minimize: the button is Post's minimized state, and a minimized window would hide a round.
+            // No minimize: the menu bar icon is Post's minimized state, and a minimized window would hide a round.
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
@@ -46,19 +47,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         host.sizingOptions = []
         window.contentView = host
 
-        // The button: borderless, never focused, above other windows on every Space.
-        panel = NSPanel(contentRect: NSRect(origin: .zero, size: Keeper.button), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        let button = HoverHost(rootView: FloatButton(c: carrier, panel: panel))
-        button.sizingOptions = []
-        button.hover = { [weak self] in self?.hover($0) }
-        panel.contentView = button
-
         // About 72 characters of 15 pt Plex per line.
         composer = NSWindow(
             contentRect: NSRect(origin: .zero, size: NSSize(width: 540, height: 420)),
@@ -74,22 +62,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         composer.isReleasedWhenClosed = false
         composer.delegate = self
         composer.collectionBehavior = .moveToActiveSpace
+        // Post has no Dock icon or ⌘-Tab entry, so a buried draft would be hard to find. It floats instead.
+        composer.level = .floating
         let draft = NSHostingView(rootView: ComposeView(c: carrier))
         draft.sizingOptions = []
         composer.contentView = draft
 
-        keeper = Keeper(window: window, panel: panel)
+        keeper = Keeper(window: window)
         keeper.place()
         // The sink runs before the change lands, so read it next turn.
         watch = carrier.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.keeper.apply(small: self.carrier.small, activate: self.carrier.peek)
+                self.keeper.apply(idle: self.carrier.idle, activate: self.carrier.peek)
                 self.syncComposer()
+                self.syncStatus()
             }
         }
-        keeper.apply(small: carrier.small, activate: true)
-        if ProcessInfo.processInfo.environment["POST_DEMO"] == "pen" { hover(true) }
+        keeper.apply(idle: carrier.idle, activate: true)
+        syncStatus()
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.carrier.peek = false }
         }
@@ -99,8 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// Closing the main window keeps what is left of the round, unread in the inbox, and goes back to the button.
-    /// Before Post is signed in there is no button, so closing quits. A draft with text asks for a second try.
+    /// Closing the main window keeps what is left of the round, unread in the inbox, and goes back to the menu bar.
+    /// Before Post is signed in there is nothing to go back to, so closing quits. A draft with text asks for a second try.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender === composer {
             carrier.discard(carrier.compose)
@@ -116,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
 
-    /// A Dock click opens the full window.
+    /// Opening Post again from Finder or Spotlight opens the full window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         carrier.peek = true
         return true
@@ -131,25 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         composer.makeKeyAndOrderFront(nil)
     }
 
-    /// The pen tab slides out above the button on hover and tucks away a moment after the mouse leaves.
-    private func hover(_ inside: Bool) {
-        hoverTurn += 1
-        let f = panel.frame
-        if inside {
-            guard !carrier.pen, carrier.phase == .ready else { return }
-            carrier.pen = true
-            panel.setFrame(NSRect(x: f.minX, y: f.minY, width: f.width, height: Keeper.button.height + Keeper.penRoom), display: true)
-        } else {
-            let turn = hoverTurn
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.hoverTurn == turn, self.carrier.pen else { return }
-                    let f = self.panel.frame
-                    self.carrier.pen = false
-                    self.panel.setFrame(NSRect(x: f.minX, y: f.minY, width: f.width, height: Keeper.button.height), display: true)
-                }
-            }
-        }
+    /// The posthorn dots while a round waits and dims while Gmail can't be reached.
+    private func syncStatus() {
+        status.button?.image = carrier.rows.isEmpty ? MenuHorn.plain : MenuHorn.waiting
+        status.button?.appearsDisabled = carrier.error != nil
     }
 
     private struct Press: Sendable {
@@ -193,23 +169,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case (_, "r") where c.mode == .read: c.startReply()
         case (_, "g"): c.act(c.sel, .open)
         case (49, _): c.act(c.sel, .keep)
+        case (_, "e"): c.act(c.sel, .archive)
         case (51, _), (117, _), (_, "d"): c.act(c.sel, .trash)
         default: return false
         }
         return true
     }
 
+    /// Post has no menu bar of its own, so this menu exists for its key equivalents.
     private func installMenu() {
         let bar = NSMenu()
         let app = NSMenu()
-        let every = NSMenu()
-        for n in Schedule.choices {
-            let item = every.addItem(withTitle: "\(n) Minutes", action: #selector(setEvery(_:)), keyEquivalent: "")
-            item.target = self
-            item.tag = n
-        }
-        app.addItem(withTitle: "Deliver Every", action: nil, keyEquivalent: "").submenu = every
-        app.addItem(.separator())
         app.addItem(withTitle: "Hide Post", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Post", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = NSMenu(title: "File")
@@ -233,80 +203,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.mainMenu = bar
     }
 
+    /// Click the posthorn for a menu. It shows the next delivery time only when asked, near the bottom.
+    private func installStatus() {
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        // A saved name lets macOS keep the icon where it was dragged, across launches and reinstalls.
+        status.autosaveName = "post"
+        status.button?.setAccessibilityLabel("Post")
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.addItem(withTitle: "New Mail", action: #selector(newMail), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Open Post", action: #selector(openPost), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Fetch Now", action: #selector(fetchNow), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        headline = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
+        let every = NSMenu()
+        for n in Schedule.choices {
+            let item = every.addItem(withTitle: "\(n) Minutes", action: #selector(setEvery(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = n
+        }
+        menu.addItem(withTitle: "Deliver Every", action: nil, keyEquivalent: "").submenu = every
+        menu.addItem(withTitle: "Quit Post", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        status.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        headline.title = switch true {
+        case carrier.phase != .ready: "Not signed in"
+        case carrier.error != nil: carrier.error!
+        case !carrier.rows.isEmpty: "A round is waiting"
+        default: "Next delivery \(clock(carrier.next))"
+        }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if item.action == #selector(setEvery(_:)) { item.state = item.tag == carrier.saved.every ? .on : .off }
+        switch item.action {
+        case #selector(setEvery(_:)): item.state = item.tag == carrier.saved.every ? .on : .off
+        case #selector(newMail), #selector(fetchNow): return carrier.phase == .ready
+        default: break
+        }
         return true
     }
 
     @objc private func setEvery(_ item: NSMenuItem) { carrier.setEvery(item.tag) }
     @objc private func fetchNow() { carrier.fetchNow() }
-    @objc private func newMail() { carrier.newMail() }
-}
 
-/// A hosting view that reports the mouse entering and leaving, even in a panel that never takes focus.
-final class HoverHost<Content: View>: NSHostingView<Content> {
-    var hover: ((Bool) -> Void)?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.userInfo?["post"] != nil }.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: ["post": true]))
+    /// A New mail window already open, perhaps under other windows, comes back to the front.
+    @objc private func newMail() {
+        guard composer.isVisible else { return carrier.newMail() }
+        NSApp.activate(ignoringOtherApps: true)
+        composer.makeKeyAndOrderFront(nil)
     }
 
-    override func mouseEntered(with e: NSEvent) {
-        super.mouseEntered(with: e)
-        if e.trackingArea?.userInfo?["post"] != nil { hover?(true) }
-    }
-
-    override func mouseExited(with e: NSEvent) {
-        super.mouseExited(with: e)
-        if e.trackingArea?.userInfo?["post"] != nil { hover?(false) }
+    /// Also brings back a waiting round that other windows have covered.
+    @objc private func openPost() {
+        carrier.peek = true
+        guard window.isVisible else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 }
 
-/// Swaps the full window and the button. Within a run each returns to where it last sat.
-/// Every launch starts fresh: the window centered, the button on the right edge just above the corner.
+/// Shows the window while a round, a reply or a sign-in needs it, and hides it otherwise.
+/// Each launch centers it.
 @MainActor
 final class Keeper {
     static let big = NSSize(width: 560, height: 540)
-    static let bigMin = NSSize(width: 440, height: 320)
-    static let button = NSSize(width: 32, height: 44)
-    /// What the pen tab adds above the button: its 30 pt and a 6 pt gap.
-    static let penRoom: CGFloat = 36
+    /// Wide enough for the reader's six key hints on one line.
+    static let bigMin = NSSize(width: 540, height: 320)
 
     private let window: NSWindow
-    private let panel: NSPanel
-    /// Nil until the first swap, so launch shows exactly one of the two.
-    private var isSmall: Bool?
+    /// Nil until the first call, so launch always settles the window.
+    private var wasIdle: Bool?
 
-    init(window: NSWindow, panel: NSPanel) {
+    init(window: NSWindow) {
         self.window = window
-        self.panel = panel
     }
 
     func place() {
         window.center()
-        if let s = NSScreen.screens.first?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: s.maxX - Self.button.width, y: s.minY + 18))
-        }
     }
 
-    func apply(small: Bool, activate: Bool) {
-        guard small != isSmall else { return }
-        isSmall = small
-        if small {
+    func apply(idle: Bool, activate: Bool) {
+        guard idle != wasIdle else { return }
+        wasIdle = idle
+        if idle {
             window.orderOut(nil)
-            panel.orderFrontRegardless()
+        } else if activate {
+            // A menu bar click doesn't activate Post, so force it.
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
         } else {
-            panel.orderOut(nil)
-            if activate {
-                // The button never takes focus, so a click on it doesn't count as asking. Force it.
-                NSApp.activate(ignoringOtherApps: true)
-                window.makeKeyAndOrderFront(nil)
-            } else {
-                // Mail landed. Show it without taking focus, so typing elsewhere can't trigger triage keys.
-                window.orderFrontRegardless()
-            }
+            // Mail landed. Show it without taking focus, so typing elsewhere can't trigger triage keys.
+            window.orderFrontRegardless()
         }
     }
 }
@@ -314,5 +304,5 @@ final class Keeper {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(.accessory)
 app.run()

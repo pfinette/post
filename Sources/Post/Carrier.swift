@@ -22,7 +22,7 @@ struct Saved: Codable {
 /// the last one, so mail that landed just before a round but wasn't searchable yet still shows.
 private let overlap: TimeInterval = 600
 
-enum Act { case open, trash, keep }
+enum Act { case open, archive, trash, keep }
 
 /// Removes the `gone` ids and keeps the selection on the same mail when it survives.
 func prune(_ rows: [Mail], sel: Int, gone: Set<String>) -> ([Mail], Int) {
@@ -53,14 +53,12 @@ final class Carrier: ObservableObject {
     /// The New mail window's draft, shown while `composing`.
     let compose = Draft()
     @Published var composing = false
-    /// The pen tab above the posthorn tab, out while the pointer is on the button.
-    @Published var pen = false
     /// A short message in the top bar, gone after a few seconds.
     @Published private(set) var notice: String?
     @Published private(set) var delivered: Date?
     @Published private(set) var saved: Saved
     @Published private(set) var error: String?
-    /// The full window, opened from the button. Gives way to the button again when Post loses focus.
+    /// The full window, opened from the menu bar. Hides again when Post loses focus.
     @Published var peek = false
 
     let demo = ProcessInfo.processInfo.environment["POST_DEMO"] != nil
@@ -74,7 +72,8 @@ final class Carrier: ObservableObject {
     private var loading = Set<String>()
     private var timer: Timer?
 
-    var small: Bool { phase == .ready && rows.isEmpty && !peek && reply == nil }
+    /// Nothing to show: signed in, no round, and the window not asked for.
+    var idle: Bool { phase == .ready && rows.isEmpty && !peek && reply == nil }
     var next: Date { Schedule.nextSlot(after: Date(timeIntervalSince1970: TimeInterval(saved.last)), every: saved.every) }
     var earlyToday: Int { saved.early_day == Self.today() ? saved.early : 0 }
     var current: Mail? { rows.indices.contains(sel) ? rows[sel] : nil }
@@ -248,6 +247,12 @@ final class Carrier: ObservableObject {
             url.queryItems = [.init(name: "authuser", value: email)]
             url.fragment = "all/\(m.thread)"
             if let u = url.url { NSWorkspace.shared.open(u) }
+        case .archive:
+            if let gmail {
+                Task {
+                    do { try await gmail.archive(m.id) } catch Fail.auth { signOut() } catch { self.error = Self.describe(error) }
+                }
+            }
         case .trash:
             if let gmail {
                 Task {
@@ -429,9 +434,9 @@ final class Carrier: ObservableObject {
         }
     }
 
-    /// `POST_DEMO=empty` delivers nothing, to show the button. `pen` also slides out the pen tab.
+    /// `POST_DEMO=empty` delivers nothing, to show the quiet menu bar icon.
     private static func demoLetters(_ now: Date) -> [Letter] {
-        if ["empty", "pen"].contains(ProcessInfo.processInfo.environment["POST_DEMO"]) { return [] }
+        if ProcessInfo.processInfo.environment["POST_DEMO"] == "empty" { return [] }
         let mail = [
             ("Lena Hoffmann <lena.hoffmann@esade.edu>", "Re: ESADE masterclass dates for March"),
             ("Substack <no-reply@substack.com>", "Your weekly stats for radical Briefing"),
