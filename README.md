@@ -92,7 +92,8 @@ Deliver Every in the posthorn menu sets 60, 90 or 120 minutes between rounds. Cl
 - Sending is instant on screen. If Gmail refuses a message, it comes back in a New mail window with the error and your text.
 - Fetching early works, but Post counts it. The title bar shows Early and the count for the rest of the day.
 - Between rounds Post is a monochrome posthorn in the menu bar, with no Dock icon. The icon never shows time, because a countdown invites checking. A dot means a round is waiting, and the icon dims while Gmail can't be reached. While the dot shows, clicking the posthorn opens the round instead of the menu.
-- Click the posthorn for a menu with New Mail, then Open Post and Fetch Now, then the next delivery time, Deliver Every and Quit.
+- Click the posthorn for a menu with New Mail, then Open Post, Fetch Now and Sign-in Code, then the next delivery time, Deliver Every and Quit.
+- Sign-in Code (⌘L in the window) opens mail from the last 30 minutes whose subject looks like a sign-in: code, verification, sign in, log in, passcode, one-time or magic link. It searches all mail except Sent, Spam and Trash, and shows nothing else.
 - The New mail window floats above other windows, so it can't get lost behind them. New Mail in the menu brings an open draft back to the front.
 - On a crowded menu bar, macOS may tuck a new icon behind its « overflow. ⌘-drag the posthorn out to keep it in view.
 - Each launch centers the window.
@@ -125,6 +126,7 @@ cd post
 | `read`, `html` | A plain or an HTML message |
 | `reply` | A reply in progress |
 | `compose` | New mail |
+| `code` | A sign-in code mail in the reader |
 
 `POST_APPEARANCE=light` or `dark` pins the theme.
 

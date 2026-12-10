@@ -161,11 +161,15 @@ actor Gmail {
     /// Unread inbox mail that arrived in [after, before), in full, newest first, minus the ids in `skip`.
     /// Also returns every id the search listed, so the next round can skip them.
     func unread(after: Date, before: Date, skip: Set<String>) async throws -> (letters: [Letter], listed: Set<String>) {
+        try await search("in:inbox is:unread after:\(Int(after.timeIntervalSince1970)) before:\(Int(before.timeIntervalSince1970))", skip: skip)
+    }
+
+    /// Mail matching the Gmail query `q`, in full, newest first, minus the ids in `skip`, plus every id listed.
+    func search(_ q: String, skip: Set<String> = []) async throws -> (letters: [Letter], listed: Set<String>) {
         _ = try await me()
         struct Ref: Decodable { let id: String }
         struct List: Decodable { let messages: [Ref]? }
         // shortcut: one page of 100, enough for an hour of mail; page through if a round ever tops it.
-        let q = "in:inbox is:unread after:\(Int(after.timeIntervalSince1970)) before:\(Int(before.timeIntervalSince1970))"
         let list: List = try await get("/messages", [.init(name: "q", value: q), .init(name: "maxResults", value: "100")])
 
         let listed = Set((list.messages ?? []).map(\.id))

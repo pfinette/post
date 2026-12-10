@@ -187,6 +187,35 @@ final class Carrier: ObservableObject {
         deliver()
     }
 
+    /// Sign-in mail from the last 30 minutes, anywhere but Sent, Spam and Trash, opened in the reader.
+    /// A code can't wait for the next round, and fetching one shouldn't open the inbox.
+    func signInMail() {
+        let since = Int(Date().timeIntervalSince1970) - 1800
+        let q = "after:\(since) -in:sent {subject:code subject:verification subject:verify subject:\"sign in\" subject:\"sign-in\" subject:signin subject:\"log in\" subject:login subject:passcode subject:\"one-time\" subject:otp subject:\"magic link\"}"
+        Task {
+            do {
+                let found: [Letter]
+                if let gmail {
+                    found = try await gmail.search(q).letters
+                } else if demo {
+                    found = [Self.demoCode()]
+                } else {
+                    return
+                }
+                peek = true
+                guard let newest = found.first else { return flash("No sign-in mail in the last 30 minutes") }
+                found.forEach { letters[$0.id] = $0 }
+                (rows, sel) = merge(rows, sel: sel, fresh: found.map(Mail.init))
+                sel = rows.firstIndex { $0.id == newest.id } ?? 0
+                read()
+            } catch Fail.auth {
+                signOut()
+            } catch {
+                flash(Self.describe(error))
+            }
+        }
+    }
+
     func setEvery(_ n: Int) {
         saved.every = n
         save()
@@ -239,6 +268,7 @@ final class Carrier: ObservableObject {
         case "html": sel = 1; read()
         case "reply": read(); startReply(); reply?.body = "Hi Lena,\n\n**Thursday 19 March** works. Two things:\n\n- Can we start at 9:30? I land at 7:40.\n- Please send the participant list to Marc and me."
         case "compose": compose.signOff = Self.signOff(); composing = true
+        case "code": signInMail()
         default: break
         }
     }
@@ -440,6 +470,18 @@ final class Carrier: ObservableObject {
         case Gmail.Status.busy: "Gmail is busy. Try again in a minute."
         default: e.localizedDescription
         }
+    }
+
+    private static func demoCode() -> Letter {
+        var l = Letter()
+        l.id = "demo-code"
+        l.thread = "demo-code"
+        l.from = "Example <no-reply@example.com>"
+        l.subject = "Your sign-in code"
+        l.to = "Me <me@example.org>"
+        l.at = Date()
+        l.text = "Your sign-in code is 482 913.\n\nIt expires in 10 minutes. If you didn't ask for it, ignore this mail."
+        return l
     }
 
     /// `POST_DEMO=empty` delivers nothing, to show the quiet menu bar icon.

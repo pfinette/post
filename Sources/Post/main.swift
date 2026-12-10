@@ -188,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let file = NSMenu(title: "File")
         file.addItem(withTitle: "New Mail", action: #selector(newMail), keyEquivalent: "n").target = self
         file.addItem(withTitle: "Fetch Now", action: #selector(fetchNow), keyEquivalent: "r").target = self
+        file.addItem(withTitle: "Sign-in Code", action: #selector(signInMail), keyEquivalent: "l").target = self
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         // Text fields need these for undo, copy and paste to work from the keyboard.
         let edit = NSMenu(title: "Edit")
@@ -220,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open Post", action: #selector(openPost), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Fetch Now", action: #selector(fetchNow), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Sign-in Code", action: #selector(signInMail), keyEquivalent: "").target = self
         menu.addItem(.separator())
         headline = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
         let every = NSMenu()
@@ -245,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(setEvery(_:)): item.state = item.tag == carrier.saved.every ? .on : .off
-        case #selector(newMail), #selector(fetchNow): return carrier.phase == .ready
+        case #selector(newMail), #selector(fetchNow), #selector(signInMail): return carrier.phase == .ready
         default: break
         }
         return true
@@ -253,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func setEvery(_ item: NSMenuItem) { carrier.setEvery(item.tag) }
     @objc private func fetchNow() { carrier.fetchNow() }
+    @objc private func signInMail() { carrier.signInMail() }
 
     /// A New mail window already open, perhaps under other windows, comes back to the front.
     @objc private func newMail() {

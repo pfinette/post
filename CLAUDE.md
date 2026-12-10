@@ -38,4 +38,4 @@ SwiftUI app, no dependencies. See README.md for setup and keys.
 - In a draft only esc, ⌘↵ and ⌘B/⌘I/⌘K belong to Post; every other key is typing. The key monitor in `main.swift` decides this, so check it when adding a key.
 - Outgoing HTML carries no font, size or color. Every mail ends with exactly one empty line, then the lines of `~/.config/post/signature.txt`, read when a draft opens. No file, no sign-off.
 - Sending is optimistic. A refused send comes back in the New mail window with its text.
-- Test UI changes with `POST_DEMO=1` (canned mail), `empty` (no round, only the menu bar icon), `signin`, `read`, `html`, `reply` or `compose` only. Demo sends print the MIME. `POST_APPEARANCE=light|dark` pins the theme. Don't put real addresses in tests or demo data.
+- Test UI changes with `POST_DEMO=1` (canned mail), `empty` (no round, only the menu bar icon), `signin`, `read`, `html`, `reply`, `compose` or `code` only. Demo sends print the MIME. `POST_APPEARANCE=light|dark` pins the theme. Don't put real addresses in tests or demo data.
