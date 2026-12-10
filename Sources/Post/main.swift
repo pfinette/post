@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var status: NSStatusItem!
     /// The menu's first line: the next delivery, a waiting round, or an error.
     private var headline: NSMenuItem!
+    private var menu: NSMenu!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // POST_APPEARANCE=dark|light pins the appearance, for screenshots.
@@ -123,8 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// The posthorn dots while a round waits and dims while Gmail can't be reached.
+    /// While it dots, a click opens Post instead of the menu.
     private func syncStatus() {
         status.button?.image = carrier.rows.isEmpty ? MenuHorn.plain : MenuHorn.waiting
+        status.menu = carrier.rows.isEmpty ? menu : nil
         status.button?.appearsDisabled = carrier.error != nil
     }
 
@@ -203,13 +206,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.mainMenu = bar
     }
 
-    /// Click the posthorn for a menu. It shows the next delivery time only when asked, near the bottom.
+    /// Click the posthorn for a menu, or for the round while one waits. The menu shows the next delivery time only when asked, near the bottom.
     private func installStatus() {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         // A saved name lets macOS keep the icon where it was dragged, across launches and reinstalls.
         status.autosaveName = "post"
         status.button?.setAccessibilityLabel("Post")
-        let menu = NSMenu()
+        status.button?.target = self
+        status.button?.action = #selector(openPost)
+        menu = NSMenu()
         menu.delegate = self
         menu.addItem(withTitle: "New Mail", action: #selector(newMail), keyEquivalent: "").target = self
         menu.addItem(.separator())

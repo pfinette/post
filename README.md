@@ -91,7 +91,7 @@ Deliver Every in the posthorn menu sets 60, 90 or 120 minutes between rounds. Cl
 - With a sign-off, every mail ends with exactly one empty line, then the sign-off. The HTML Post sends sets no font, size or color, so it reads in the recipient's own defaults.
 - Sending is instant on screen. If Gmail refuses a message, it comes back in a New mail window with the error and your text.
 - Fetching early works, but Post counts it. The title bar shows Early and the count for the rest of the day.
-- Between rounds Post is a monochrome posthorn in the menu bar, with no Dock icon. The icon never shows time, because a countdown invites checking. A dot means a round is waiting, and the icon dims while Gmail can't be reached.
+- Between rounds Post is a monochrome posthorn in the menu bar, with no Dock icon. The icon never shows time, because a countdown invites checking. A dot means a round is waiting, and the icon dims while Gmail can't be reached. While the dot shows, clicking the posthorn opens the round instead of the menu.
 - Click the posthorn for a menu with New Mail, then Open Post and Fetch Now, then the next delivery time, Deliver Every and Quit.
 - The New mail window floats above other windows, so it can't get lost behind them. New Mail in the menu brings an open draft back to the front.
 - On a crowded menu bar, macOS may tuck a new icon behind its « overflow. ⌘-drag the posthorn out to keep it in view.

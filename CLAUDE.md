@@ -22,7 +22,7 @@ SwiftUI app, no dependencies. See README.md for setup and keys.
 ## Rules
 
 - Paper and ink in IBM Plex Sans, sentence case, no tracked capitals. Bundespost yellow (RAL 1032 `#DDB20F`, ink `#231F20`) appears only on the Send key. Pascal approved leaving the hardware-ui look for this app.
-- Between rounds only the menu bar posthorn shows. It never shows a time or a count, because both invite checking. A dot means a round is waiting, and the icon dims on an error.
+- Between rounds only the menu bar posthorn shows. It never shows a time or a count, because both invite checking. A dot means a round is waiting, and the icon dims on an error. While the dot shows, a click opens the round instead of the menu.
 - Post is an accessory app (`LSUIElement`): no Dock icon, no ⌘-Tab entry. The New mail window floats so a draft can't get buried.
 - A round that brings mail shows the window without focus, so typing elsewhere can't trigger triage keys.
 - Footer keys and Send never take keyboard focus (`.focusable(false)`). A focused key would take Space, which is Keep in a round and typing in a draft.
