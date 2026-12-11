@@ -145,7 +145,7 @@ cd post
 | `Sources/Post/Views.swift` | List, reader, command bar and the menu bar posthorn |
 | `Sources/Post/Theme.swift` | Colors, type and keys |
 | `assets/fonts/` | IBM Plex Sans and its license |
-| `assets/icon.swift` | Renders `assets/icon.png` from `assets/posthorn.svg` |
+| `assets/icon.svg` | App icon source. `icon.png` is its 1024 px render, made with the hardware-ui `render_icon.swift` |
 | `install.sh` | Builds, signs and installs the .app |
 
 ## Credits

@@ -17,7 +17,7 @@ SwiftUI app, no dependencies. See README.md for setup and keys.
 - `Sources/Post/Theme.swift` — paper and ink tokens, IBM Plex Sans, keycap hints, Send key
 - `Tests/` — schedule, parsing, reply all, MIME and markdown, window show and hide, row pruning and merging, recipient index (against a fake Gmail)
 - `assets/posthorn.svg` — the Deutsche Bundespost posthorn (public domain). The menu bar icon draws it directly
-- `assets/icon.swift` — renders `icon.png` from the SVG: `swift assets/icon.swift assets/posthorn.svg assets/icon.png`
+- `assets/icon.svg` — app icon source. `icon.png` is its render: `swift ~/Werkstatt/reference/hardware-ui/scripts/render_icon.swift assets/icon.svg assets/icon.png 1024`
 
 ## Rules
 
